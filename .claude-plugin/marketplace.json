@@ -1,0 +1,15 @@
+{
+  "name": "200-hradusiv",
+  "description": "Скіли для Claude, які допомагають скласти родовід за українськими архівами",
+  "owner": { "name": "200 градусів" },
+  "plugins": [
+    {
+      "name": "200-hradusiv",
+      "displayName": "200 градусів",
+      "source": "./plugins/200-hradusiv",
+      "description": "Сім скілів для родоводу: перша розмова з родиною, пошук метричних книг, читання рукописів, війна й репресії, дерево віялом і безпечний обмін.",
+      "category": "research",
+      "tags": ["genealogy", "ukraine", "archives", "family-history", "родовід"]
+    }
+  ]
+}

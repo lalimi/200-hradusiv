@@ -1,0 +1,28 @@
+{
+ "title": "Родовід Марка",
+ "subtitle": "Приклад. Усі люди, прізвища й села вигадані.",
+ "people": {
+  "1": {"given": "Марко"},
+  "2": {"surname": "Вигаданський", "given": "Олег Матвійович", "notes": ["1970, Небилівка"], "evidence": "document"},
+  "3": {"surname": "Казкова", "given": "Ірина Степанівна", "notes": ["нар. 1973"], "evidence": "document"},
+  "4": {"surname": "Вигаданський", "given": "Матвій Якимович", "notes": ["1941, Небилівка"], "evidence": "document"},
+  "5": {"surname": "Придумко", "given": "Соломія Омелянівна", "notes": ["у шлюбі Вигаданська"], "evidence": "document"},
+  "6": {"surname": "Казковий", "given": "Степан Гордійович", "notes": ["село Байківка"], "evidence": "oral"},
+  "7": {"surname": "Мрійник", "given": "Ніна Тарасівна", "notes": ["1946, Байківка"], "evidence": "oral"},
+  "8": {"surname": "Вигаданський", "given": "Яким Орестович", "notes": ["загинув 1943"], "evidence": "document"},
+  "9": {"surname": "Небувала", "given": "Одарка Назарівна", "notes": ["нар. 1915"], "evidence": "document"},
+  "10": {"surname": "Придумко", "given": "Омелян", "evidence": "patronymic"},
+  "12": {"surname": "Казковий", "given": "Гордій", "notes": ["бондар"], "evidence": "oral"},
+  "13": {"given": "Христина", "notes": ["у шлюбі Казкова"], "evidence": "oral"},
+  "14": {"surname": "Мрійник", "given": "Тарас Гнатович", "evidence": "oral"},
+  "15": {"surname": "Літописець", "given": "Марта Зенонівна", "evidence": "oral"},
+  "16": {"surname": "Вигаданський", "given": "Орест", "evidence": "patronymic"},
+  "18": {"surname": "Небувалий", "given": "Назар Юхимович", "notes": ["метрична книга 1915"], "evidence": "document"},
+  "19": {"given": "Євдокія Прокопівна", "notes": ["у шлюбі Небувала"], "evidence": "document"},
+  "28": {"surname": "Мрійник", "given": "Гнат", "evidence": "patronymic"},
+  "30": {"surname": "Літописець", "given": "Зенон", "evidence": "patronymic"},
+  "36": {"surname": "Небувалий", "given": "Юхим", "evidence": "patronymic"},
+  "38": {"given": "Прокіп", "evidence": "patronymic"}
+ },
+ "marriages": [4, 8, 18]
+}
