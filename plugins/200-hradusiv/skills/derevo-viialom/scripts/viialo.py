@@ -212,5 +212,5 @@ if __name__ == '__main__':
         png = os.path.splitext(out)[0] + '.png'
         _, _, w, v = ramka({int(k): 1 for k in D['people']})
         H = int(min(1384, w * 1.15) * v / w) + (275 if len(D.get('subtitle', '')) < 90 else 330)
-        subprocess.run([b, '--headless', '--no-sandbox', '--hide-scrollbars', '--force-device-scale-factor=2', f'--window-size=1440,{H}', '--virtual-time-budget=4000', f'--screenshot={os.path.abspath(png)}', 'file://' + os.path.abspath(out) + '#png'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        subprocess.run([b, '--headless', '--no-sandbox', '--disable-background-networking', '--disable-component-update', '--hide-scrollbars', '--force-device-scale-factor=2', f'--window-size=1440,{H}', '--virtual-time-budget=4000', f'--screenshot={os.path.abspath(png)}', 'file://' + os.path.abspath(out) + '#png'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
         print('Готово:' if os.path.exists(png) else 'PNG не вийшов:', png)

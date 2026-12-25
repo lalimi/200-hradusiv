@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""З реєстрів справи робить derevo.json для віяла. Що доведено документом, а що зі слів, береться з реєстрів, а не з пам'яті.
+
+  python3 zi_spravy.py <тека справи> --korin P-0001 --nazva "Родовід Марка"
+  python3 viialo.py <тека справи>/derevo.json --png
+
+Гіпотези на дерево не потрапляють: скрипт перелічує їх окремо. Імена, які видно лише з по батькові, додає сам.
+Живим лишає тільки рік народження. Наявний derevo.json перезаписує, тож правте реєстри, а не його."""
+import argparse, json, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sprava_dani import Sprava
+
+VYNIATKY = {'Миколай': 'Микола', 'Микол': 'Микола', 'Григор': 'Григорій', 'Васил': 'Василь', 'Василь': 'Василь', 'Гаврил': 'Гаврило', 'Данил': 'Данило', 'Кирил': 'Кирило', 'Самійл': 'Самійло', 'Михайл': 'Михайло', 'Дмитр': 'Дмитро', 'Петр': 'Петро',
+            'Павл': 'Павло', 'Карп': 'Карпо', 'Прокоп': 'Прокіп', 'Сав': 'Сава', 'Іл': 'Ілля', 'Ілл': 'Ілля', 'Лук': 'Лука', 'Кузьм': 'Кузьма', 'Хом': 'Хома', 'Фом': 'Фома', 'Микит': 'Микита', 'Ярем': 'Ярема', 'Як': 'Яків', 'Яков': 'Яків', 'Олекс': 'Олекса', 'Марк': 'Марко', 'Левк': 'Левко', 'Ігор': 'Ігор', 'Лаврент': 'Лаврентій', 'Афанас': 'Афанасій', 'Ігнат': 'Гнат'}
+
+
+def batko(po):
+    """«Орестович» -> Орест, «Назарівна» -> Назар. Порожньо, якщо не впевнено."""
+    if po in ('Ілліч', 'Лукінічна', 'Кузьмінічна', 'Хомінічна'): return {'І': 'Ілля', 'Л': 'Лука', 'К': 'Кузьма', 'Х': 'Хома'}[po[0]]
+    m = re.fullmatch(r"([А-ЯІЇЄҐ][а-яіїєґ'’]+?)(ійович|ійівна|іївна|йович|ївна|ьович|ович|евич|івна|овна|евна|ич|ична|вна)", po)
+    if not m: return ''
+    o, k = m.groups()
+    if k in ('ійович', 'ійівна', 'іївна'): return o + 'ій'
+    if k in ('йович', 'ївна'): return VYNIATKY.get(o + 'й', o + 'й')
+    if k == 'ьович': return o + 'ь'
+    if o in VYNIATKY: return VYNIATKY[o]
+    return '' if k in ('ич', 'ична', 'вна') else o
+
+
+if __name__ == '__main__':
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument('teka'); a.add_argument('--korin', default='P-0001'); a.add_argument('--nazva'); a.add_argument('--pidpys', default=''); a.add_argument('--out')
+    x = a.parse_args(); S = Sprava(x.teka)
+    if x.korin not in S.P: sys.exit(f'Людини {x.korin} немає в person-register.csv')
+    N, L, uv = {1: x.korin}, {}, list(S.poza)
+    for n in range(1, 128):
+        if n not in N: continue
+        p = N[n]; r = S.P[p]; g, s = S.imia(p); q = {'given': g}
+        if s: q['surname'] = s
+        rik = re.search(r'(1[5-9]|20)\d\d', r['birth_estimate']); d = r['death_estimate'].strip()
+        if S.zhyva(p): nt = [f'нар. {rik[0]}'] if rik and n > 1 else []
+        else: nt = [v for v in (f"нар. {r['birth_estimate'].split(';')[0].strip()[:24]}" if r['birth_estimate'].strip() else '', f'пом. {d[:24]}' if re.match(r'\d', d) else re.split(r'[;(]', r['places'])[0].strip()[:28]) if v]
+        if nt: q['notes'] = nt
+        if n > 1: q['evidence'] = S.batky[N[n // 2]][p][2]
+        L[n] = q
+        for b, (rol, st, dok, why) in S.batky.get(p, {}).items():
+            z = {'F': 'M', 'M': 'F'}.get(rol) or S.stat(b); m = 2 * n if z == 'M' else 2 * n + 1
+            if not dok: uv.append(f'{S.pidpys(b)} → {S.pidpys(p)}: гіпотеза ({st}), на дерево не потрапляє')
+            elif z == 'U': uv.append(f'{S.pidpys(b)}: не видно, тато це чи мама. Запишіть зв\'язок як father-of або mother-of')
+            elif m in N: uv.append(f'{S.pidpys(p)}: два кандидати на місце {"тата" if z == "M" else "мами"} ({S.pidpys(N[m])} і {S.pidpys(b)}). Показано першого, розберіться в реєстрі')
+            elif m > 127: uv.append(f'{S.pidpys(b)}: далі шостого покоління, зробіть окреме дерево')
+            else: N[m] = b
+    for n in [n for n in sorted(L) if n > 1 and 2 * n not in L and 2 * n < 128]:
+        t = L[n]['given'].split()
+        b = batko(t[1]) if len(t) > 1 else ''
+        if b: L[2 * n] = {'given': b, 'evidence': 'patronymic'}
+    shl = [n for n in sorted(N) if n > 1 and n % 2 == 0 and n + 1 in N and S.shliub.get(N[n], {}).get(N[n + 1], ('', ''))[1] == 'document']
+    D = {'title': x.nazva or 'Родинне дерево', 'subtitle': x.pidpys, 'people': {str(n): L[n] for n in sorted(L)}, 'marriages': shl}
+    out = x.out or os.path.join(x.teka, 'derevo.json')
+    json.dump(D, open(out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    print(f'Готово: {out}. Людей {len(L)}, доведено документом {sum(v.get("evidence") == "document" for v in L.values())}.')
+    for u in uv: print('Увага:', u)

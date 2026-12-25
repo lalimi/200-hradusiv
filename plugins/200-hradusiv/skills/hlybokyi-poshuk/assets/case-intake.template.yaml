@@ -1,0 +1,52 @@
+# Заповнюйте з розмови та знахідок; невідоме лишайте порожнім і доповнюйте дорогою.
+# Про кожне порожнє поле окремо питати не треба.
+case_id: ""
+created_at: ""
+research_question: ""
+subject_label: ""
+requested_output_language: "auto"  # auto = мова, якою пише людина
+
+scope:
+  target_relationship: ""
+  time_range: ""
+  geographic_scope: []
+  allowed_sources: []  # порожньо = звичайні доступні джерела; обмежувати лише на пряме прохання
+  prohibited_sources: []
+  paid_sources_allowed: false
+  third_party_upload_allowed: false
+  contact_with_people_or_archives_allowed: false
+
+user_authorization:
+  relation_to_subjects: ""
+  living_person_consent_or_basis: ""
+  notes: ""
+
+subjects:
+  - person_id: "P-0001"
+    label: ""
+    living_status: "unknown"
+    names_as_provided: []
+    estimated_birth: ""
+    estimated_death: ""
+    places_as_provided: []
+    known_relatives: []
+    occupation_or_status: []
+    confession_or_community_as_recorded: []
+    notes: ""
+
+prior_family_research:
+  asked: false  # чи спитали, які матеріали вже є
+  researchers: []  # хто з рідних уже шукав і що знайшов
+  family_pages: []  # родинні сторінки й дерева
+  holders_of_materials: []  # у кого зберігаються документи, листи, альбоми, нагороди
+  notes: ""  # немає відповіді, так і запишіть
+
+input_materials: []
+
+privacy:
+  redact_living_people_in_shared_report: true
+  exclude_current_contacts_and_addresses: true
+  sensitive_topics: []
+
+known_constraints: []
+working_hypotheses: []
