@@ -2,9 +2,9 @@
 """Сторінки метричних книг із Вікісховища: знайти файл, дізнатися розмір, завантажити потрібні сторінки.
 
   python3 skany.py znaity "Метрична книга 1911 Бердичівського повіту"
-  python3 skany.py info "ДАВіО 904-1-211. 1911. ….pdf"
-  python3 skany.py storinky "ДАВіО 904-1-211. 1911. ….pdf" 205 207 209 --teka skany
-  python3 skany.py storinky "….pdf" 209 --shyryna 1920
+  python3 skany.py info "АРХІВ 1-2-3. 1911. ….pdf"
+  python3 skany.py storinky "АРХІВ 1-2-3. 1911. ….pdf" 41 43 45 --teka skany
+  python3 skany.py storinky "….pdf" 41 --shyryna 1920
 
 Завантажує лише названі сторінки, а не всю книгу: сайт часто відповідає 429 «забагато запитів».
 Скрипт іде в одну чергу й чекає, скільки просить сайт. Не запускайте кілька копій одразу."""
@@ -35,7 +35,7 @@ def api(**k):
                 break
             ra = e.headers.get('Retry-After', '')
             time.sleep(max(10, int(ra) + 2 if ra.isdigit() else 10))
-    sys.exit(f'Вікісховище відповіло {c}. Спробуйте за кілька хвилин.')
+    sys.exit(f'Вікісховище відповіло {c}. Спробуйте за кілька хвилин. Назва файла часто є і на сторінці справи у Вікіджерелах: vikidzherela.py storinka …')
 
 
 def nazva(t):
@@ -56,6 +56,10 @@ def info(t):
         sys.exit('Файла з такою назвою немає. Назву треба скопіювати точно, разом із .pdf')
     i = p['imageinfo'][0]
     print(f'{nazva(t)}\nсторінок: {i.get("pagecount", "?")}, розмір: {i["size"] / 1e6:.0f} МБ\n{i["descriptionurl"]}')
+
+
+def posylannia(t, p):
+    return 'https://commons.wikimedia.org/w/index.php?' + urllib.parse.urlencode({'title': 'File:' + nazva(t).replace(' ', '_'), 'page': p})
 
 
 def adresa(t, p, w):
@@ -101,4 +105,5 @@ if __name__ == '__main__':
             if k: time.sleep(6 + random.random() * 4)
             o, st = storinka(x.fail, n, x.shyryna, x.teka)
             print(time.strftime('%H:%M:%S'), n, st, o, flush=True)
+            print('  відкрити в браузері:', posylannia(x.fail, n))
             if st.startswith('ліміт'): sys.exit(1)

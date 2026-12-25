@@ -16,14 +16,18 @@ def velyka(s): return s[:1].upper() + s[1:]
 
 
 def rosiiskoiu(s):
-    """Кілька російських форм: и після шиплячих і к, г, х писали як «и», решту то «ы», то «и»."""
+    """Кілька російських форм. Українське «и» частіше лишали «и», рідше писали «ы»; «Ви-» ставало «Вы-», «-ець» ставало «-ец»."""
+    s = re.sub(r'ць$', 'ц', s)
     s = re.sub(r'(ськ|цьк|зьк)(ий|а)$', lambda m: {'ськ': 'ск', 'цьк': 'цк', 'зьк': 'зк'}[m[1]] + {'ий': 'ий', 'а': 'ая'}[m[2]], s)
     kin = ''
     m = re.search(r'(ский|цкий|зкий|ская|цкая|зкая)$', s)
     if m: kin, s = m[1], s[:m.start()]
     zvuk = ''.join(RU.get(c, c) for c in s)
     zvuk = re.sub(r'([жчшщгкх])ы', r'\1и', zvuk).replace('ьо', 'ё').replace('йо', 'ё')
-    out = [zvuk + kin, zvuk.replace('ы', 'и') + kin]
+    out = [zvuk.replace('ы', 'и') + kin, zvuk + kin]
+    if not kin and re.search(r'[^гкхжчшщ]ый$', zvuk): out.insert(0, zvuk[:-2].replace('ы', 'и') + 'ый')
+    if 'і' in s: out.append(''.join('е' if c == 'і' else RU.get(c, c) for c in s).replace('ы', 'и') + kin)
+    if zvuk.startswith('вы'): out.insert(0, 'вы' + zvuk[2:].replace('ы', 'и') + kin)
     if 'ъ' in zvuk: out.append(zvuk.replace('ъ', 'ь') + kin)
     if s.endswith('ів'): out.insert(0, zvuk[:-2] + 'ов')
     return list(dict.fromkeys(out))

@@ -80,18 +80,23 @@ def misce(n):
     return g, a, a + w
 
 
+def porozhni(L):
+    """Порожні клітинки: друге з подружжя і вся решта кілець до прадідів, якщо хоч один прадід уже є."""
+    G = max(map(hen, L)); Q = {n ^ 1 for n in L if 0 < hen(n) < 5}
+    Q |= {m for n in L if 1 <= hen(n) + 1 <= min(3, G) for m in (2 * n, 2 * n + 1)}
+    return sorted(Q - set(L))
+
+
 def ramka(L):
     """Межі малюнка: без порожнього місця там, де предків ще не знайдено."""
-    X = [R[0][1]]; T = [R[0][1]]; B = [R[0][1]]
-    for n in L:
-        if n == 1: continue
-        for m in (n, n ^ 1) if hen(n) < 5 else (n,):
-            g, a, b = misce(m); r0, r1 = R[g]
-            X.append(r1 * max(abs(sin(rad(t))) for t in ((a, b) if not a < -90 < b and not a < 90 < b else (90,))))
-            T.append(r1 * cos(rad(0 if a <= 0 <= b else min(abs(a), abs(b)))))
-            B.append(-min(r * cos(rad(t)) for r in (r0, r1) for t in (a, b)))
-    w = max(X) + 8
-    return -w, -max(T) - 8, 2 * w, max(T) + max(B) + 16
+    X = [R[0][1]]; T = [R[0][1]]; B = [R[0][1]]; V = [R[0][1]]
+    for m in list(L) + porozhni(L):
+        if m == 1: continue
+        g, a, b = misce(m); r0, r1 = R[g]
+        (V if b <= 0 else X).append(r1 * max(abs(sin(rad(t))) for t in ((a, b) if not a < -90 < b and not a < 90 < b else (90,))))
+        T.append(r1 * cos(rad(0 if a <= 0 <= b else min(abs(a), abs(b)))))
+        B.append(-min(r * cos(rad(t)) for r in (r0, r1) for t in (a, b)))
+    return -max(V) - 8, -max(T) - 8, max(V) + max(X) + 16, max(T) + max(B) + 16
 
 
 def svg(D):
@@ -116,10 +121,9 @@ def svg(D):
                 o.append(f'<text class="f{c}" font-size="{fs}" data-w="{r1 - r0 - 16}" text-anchor="middle" y="{y - lh * .27:.1f}">{h(t)}</text>')
             o.append('</g>')
         o.append('</g>')
-        q = n ^ 1  # друге з подружжя ще невідоме: порожня клітинка показує, кого шукати
-        if q not in L and g < 5:
-            _, a, b = misce(q); rm = (r0 + r1) / 2 - 6
-            o.append(f'<g class="fs none"><path class="fr" d="{sektor(r0, r1, a, b)}"/><path id="u{q}" class="tp" d="M{P(rm, a)}A{rm} {rm} 0 0 1 {P(rm, b)}"/><text class="fe" font-size="17" data-w="{rad(b - a) * rm - 14:.0f}"><textPath href="#u{q}" startOffset="50%" text-anchor="middle">{("невідомий", "невідома")[q % 2]}</textPath></text></g>')
+    for q in porozhni(L):  # порожня клітинка показує, кого ще шукати
+        g, a, b = misce(q); r0, r1 = R[g]; rm = (r0 + r1) / 2 - 6
+        o.append(f'<g class="fs none"><path class="fr" d="{sektor(r0, r1, a, b)}"/><path id="u{q}" class="tp" d="M{P(rm, a)}A{rm} {rm} 0 0 1 {P(rm, b)}"/><text class="fe" font-size="17" data-w="{rad(b - a) * rm - 14:.0f}"><textPath href="#u{q}" startOffset="50%" text-anchor="middle">{("невідомий", "невідома")[q % 2]}</textPath></text></g>')
     for n in D.get('marriages', []):
         n -= n % 2; g, a, b = misce(n); r = R[g][0] + 26; q = rad(b)
         o.append(f'<g class="ring {kolir(n)}" transform="translate({r * sin(q):.1f} {-r * cos(q):.1f}) rotate({b:.2f})"><rect x="-21" y="-14" width="42" height="28" rx="14"/><circle cx="-5.5" r="7.5"/><circle cx="5.5" r="7.5"/></g>')
@@ -131,12 +135,12 @@ def svg(D):
 
 
 def spysok(L):
-    G = [('a', 4, 'Рід дідуся по татові'), ('b', 5, 'Рід бабусі по татові'), ('c', 6, 'Рід дідуся по мамі'), ('d', 7, 'Рід бабусі по мамі')]
+    G = [('r', 2, 'Батьки'), ('a', 4, 'Рід дідуся по татові'), ('b', 5, 'Рід бабусі по татові'), ('c', 6, 'Рід дідуся по мамі'), ('d', 7, 'Рід бабусі по мамі')]
     out = []
     for c, _, t in G:
-        N = [n for n in sorted(L) if hen(n) >= 2 and kolir(n) == c]
+        N = [n for n in sorted(L) if n > 1 and kolir(n) == c]
         if not N: continue
-        li = ''.join(f'<li class="{STAN[L[n].get("evidence", "oral")]}"><i>{rid(n)}</i>{h(" ".join(x for x in (L[n].get("surname", ""), L[n].get("given", "")) if x) or "ім\'я невідоме")}' + (f'<small>{h(", ".join(L[n]["notes"]))}</small>' if L[n].get('notes') else '') + '</li>' for n in N)
+        li = ''.join(f'<li class="{STAN[L[n].get("evidence", "oral")]}"><i>{rid(n)}</i>{h(" ".join(x for x in (L[n].get("surname", ""), L[n].get("given", "")) if x) or "ім\'я невідоме")}' + (f'<small>{h(", ".join(e.strip(" ,;") for e in L[n]["notes"]))}</small>' if L[n].get('notes') else '') + '</li>' for n in N)
         out.append(f'<section class="{c}"><h3>{t}</h3><ol>{li}</ol></section>')
     return f'<h2>Хто є хто</h2><div class="who">{"".join(out)}</div>' if out else ''
 
@@ -183,7 +187,7 @@ def storinka(D):
     L = {int(k): v for k, v in D['people'].items()}; dok = sum(v.get('evidence') == 'document' for v in L.values())
     t = D.get('title', 'Родинне дерево')
     return f'''<!DOCTYPE html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>{h(t)}</title><style>{shryfty()}{CSS}</style></head><body><main><div id="tree"><h1>{h(t)}</h1>{f'<p class="sub">{h(D["subtitle"])}</p>' if D.get("subtitle") else ""}
-<ul class="key"><li><span class="sw"></span>названо в документі: {dok}</li><li><span class="sw x"></span>зі слів родини</li><li><span class="sw y"></span>ім'я видно лише з по батькові</li>{'<li><svg viewBox="-22 -12 44 24"><circle cx="-6" r="9"/><circle cx="6" r="9"/></svg>шлюб названо в документі</li>' if D.get('marriages') else ''}</ul>
+<ul class="key"><li><span class="sw"></span>батьківство в документі: {dok}</li><li><span class="sw x"></span>зі слів родини</li><li><span class="sw y"></span>ім'я видно лише з по батькові</li>{'<li><svg viewBox="-22 -12 44 24"><circle cx="-6" r="9"/><circle cx="6" r="9"/></svg>шлюб названо в документі</li>' if D.get('marriages') else ''}</ul>
 <button class="zoom" type="button">Збільшити дерево</button><div class="fan">{svg(D)}</div></div>{spysok(L)}</main><script>{JS}</script></body></html>'''
 
 

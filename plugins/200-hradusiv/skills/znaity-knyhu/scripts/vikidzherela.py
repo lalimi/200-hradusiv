@@ -3,7 +3,7 @@
 
   python3 vikidzherela.py poshuk "Вигадане метрична"
   python3 vikidzherela.py opys "Архів:ДАХмО/17/1" --filtr "костел|косцел" --roky 1890-1920
-  python3 vikidzherela.py storinka "Архів:ДАВіО/904/1/211"
+  python3 vikidzherela.py storinka "Архів:АРХІВ/фонд/опис/справа"
 
 Лише стандартна бібліотека. Запити йдуть по одному; на відповідь 429 скрипт чекає, скільки просить сайт."""
 import argparse, html, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
@@ -22,12 +22,19 @@ def get(url, sprob=6):
             if e.code not in (429, 503) or n == sprob - 1:
                 return e.code, ''
             ra = e.headers.get('Retry-After', '')
-            time.sleep(max(12, int(ra) + 2 if ra.isdigit() else 12))
+            s = max(12, int(ra) + 2 if ra.isdigit() else 12)
+            print(f'Сайт просить зачекати, пауза {s} с…', file=sys.stderr, flush=True); time.sleep(s)
         except OSError as e:
             if n == sprob - 1:
                 sys.exit(f'Немає зв\'язку з сайтом: {e}')
             time.sleep(5)
     return 429, ''
+
+
+def vidmova(c):
+    if c in (429, 503): return f'сайт перевантажений ({c}). Це не означає, що справ немає: повторіть за кілька хвилин.'
+    if c == 404: return 'такої сторінки немає. Перевірте шифр і скорочення архіву.'
+    return f'сайт відповів {c}.'
 
 
 def chysto(t):
@@ -37,7 +44,7 @@ def chysto(t):
 def poshuk(zapyt, lim):
     c, t = get(API + urllib.parse.urlencode(dict(action='query', list='search', srsearch=zapyt, srnamespace='*', srlimit=lim, format='json')))
     if c != 200:
-        sys.exit(f'Відповідь {c}')
+        sys.exit(vidmova(c))
     r = json.loads(t)['query']
     print(f'Усього збігів: {r["searchinfo"]["totalhits"]}, показано {len(r["search"])}')
     for x in r['search']:
@@ -56,7 +63,7 @@ def roky_v(riadok):
 def opys(nazva, filtr, roky):
     c, t = get('https://uk.wikisource.org/wiki/' + urllib.parse.quote(nazva.replace(' ', '_')))
     if c != 200:
-        sys.exit(f'{nazva}: відповідь {c}')
+        sys.exit(f'{nazva}: ' + vidmova(c))
     rows = []
     for r in re.findall(r'<tr[\s\S]*?</tr>', t):
         cells = [chysto(z) for z in re.findall(r'<t[dh][\s\S]*?</t[dh]>', r)]
@@ -76,7 +83,7 @@ def opys(nazva, filtr, roky):
 def storinka(nazva):
     c, t = get(API + urllib.parse.urlencode(dict(action='query', prop='revisions', rvprop='content', rvslots='main', titles=nazva, format='json', formatversion=2)))
     if c != 200:
-        sys.exit(f'Відповідь {c}')
+        sys.exit(vidmova(c))
     p = json.loads(t)['query']['pages'][0]
     print(p['revisions'][0]['slots']['main']['content'] if 'revisions' in p else 'Такої сторінки немає.')
 
