@@ -2,7 +2,10 @@
 import collections, csv, json, os, re
 
 DOVEDENO = {'single-source', 'corroborated', 'strongly-corroborated'}
-SLOVA = re.compile(r'(?i)testimon|interview|oral|recollect|memor|family[- ]account|user-tree|розпов|зі слів|спогад|чуже дерево')
+# розповідь, чуже дерево, рядок індексу чи упорядкована збірка: ще не документ
+NE_DOK = re.compile(r'(?i)testimon|interview|oral|recollect|memor|family[- ]account|user-tree|розпов|зі слів|спогад|чуже дерево|\bindex|compilation|покажчик')
+NAZVANO = re.compile(r'(?i)(?<!не )(?<!not )(прямо наз|названо|називає|directly name|names (the|both|his|her))')
+ZI_SLIV = re.compile(r'(?i)зі слів|за словами|со слов|according to (the )?family|family says')
 Z_PO_BATKOVI = re.compile(r'(?i)patronymic|по батькові|по-батькові|отчеств')
 CHOL_A = {'Сава', 'Савва', 'Кузьма', 'Микола', 'Ілля', 'Ілько', 'Хома', 'Фома', 'Лука', 'Микита', 'Никита', 'Ярема', 'Сила'}
 
@@ -35,12 +38,15 @@ class Sprava:
 
     def dokaz(self, r):
         """document, oral, patronymic або '' (лише гіпотеза)."""
-        s = r['status'].strip()
-        if s not in DOVEDENO: return 'patronymic' if Z_PO_BATKOVI.search(r['rationale']) else ''
+        s, why = r['status'].strip(), r['rationale']
+        if s not in DOVEDENO: return 'patronymic' if Z_PO_BATKOVI.search(why) else ''
         arts = [self.A[x] for x in re.split(r'[;,\s]+', r['supporting_artifact_ids']) if x in self.A]
-        for a in arts:
-            if a['directness'].strip() != 'lead-only' and not SLOVA.search(a['source_type']): return 'document'
-        return 'patronymic' if Z_PO_BATKOVI.search(r['rationale']) else 'oral'
+        dok = any(a['directness'].strip().lower() == 'direct' and not NE_DOK.search(a['source_type']) for a in arts)
+        if dok and NAZVANO.search(why): return 'document'
+        # документ при зв'язку є, але пояснення каже, що він лише узгоджується з розповіддю
+        if ZI_SLIV.search(why): return 'oral'
+        if Z_PO_BATKOVI.search(why): return 'patronymic'
+        return 'document' if dok else 'oral'
 
     def pidpys(self, pid): return self.P[pid]['preferred_label'].split(' — ')[0].strip() if pid in self.P else pid
 

@@ -23,7 +23,7 @@ Kit rules win where the text below differs:
 - CAPTCHA, sign-in and payment are always left to the person. Make no attempt.
 - Check in after each finished branch or about every hour of work, with what was found and what is next. Do not run for hours in silence.
 - Reply in Ukrainian by default, or in the language of the user's message, in plain words. Run the scripts with `KINSHIP_LANG=uk` for Ukrainian messages. `audit_evidence.py` and `init_case.py` still print Russian: retell, do not paste.
-- Names on relationship rows: use `father-of`, `mother-of`, `parent-of`, `spouse-of` (person A is the parent). Put «по батькові» in `rationale` when a parent is known only from a patronymic. The chart and GEDCOM scripts read these.
+- Names on relationship rows: use `father-of`, `mother-of`, `parent-of`, `spouse-of` (person A is the parent). Put «по батькові» in `rationale` when a parent is known only from a patronymic. When a document only agrees with the relationship (matching patronymic) and the parent is named by relatives, start `rationale` with «Зі слів»; when the record itself names the relationship, write «Прямо названо в документі». The chart and GEDCOM scripts read these.
 - `source_type` for a story told by a relative: `family-testimony`. For someone's online tree: `user-tree`. Neither counts as a document on the chart.
 
 # Purpose
