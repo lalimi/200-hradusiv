@@ -8,7 +8,7 @@
 Два способи заплатити за читання:
 
   --pidpyska  у межах підписки Claude, ключ не потрібен. Програма ріже сторінки й готує завдання,
-              Claude роздає їх помічникам «chytach», а та сама команда вдруге складає звіт.
+              Claude роздає їх помічникам «chytach» (зі --shvydko дешевшим), а та сама команда вдруге складає звіт.
   --tak       через Claude API з ключем, пакетом: для цілих книг. Без --tak лише показує ціну.
 
   python3 chytach.py skany/ --prizvyshcha Петренко Вигаданюк --pidpyska
@@ -241,10 +241,12 @@ def main():
     a.add_argument("--rehion", default="", help="губернія чи область англійською, підказка для моделі")
     a.add_argument("--skhozhist", type=float, default=0.65, help="поріг схожості 0–1; менше = більше підказок")
     a.add_argument("--pidpyska", action="store_true", help="читати помічниками Claude у межах підписки, без ключа")
-    a.add_argument("--chytan", type=int, default=2, choices=(1, 2, 3), help="лише для --pidpyska: скільки незалежних читань кожної смуги, типово 2")
+    a.add_argument("--chytan", type=int, choices=(1, 2, 3), help="лише для --pidpyska: скільки незалежних читань кожної смуги, типово 1, зі --shvydko 2")
+    a.add_argument("--shvydko", action="store_true", help="лише для --pidpyska: дешевий помічник, для великих стосів; пропускає більше")
     a.add_argument("--tak", action="store_true", help="надіслати через API й заплатити")
     a.add_argument("--pauza", type=int, default=60, help=argparse.SUPPRESS)
     o = a.parse_args()
+    o.chytan = o.chytan or (2 if o.shvydko else 1); pomichnyk = "chytach-shvydkyi" if o.shvydko else "chytach"
     if o.pidpyska and o.tak: a.error("--pidpyska і --tak разом не бувають: оберіть щось одне")
     src = Path(o.knyha)
     if not src.exists(): sys.exit(f"Немає {src}")
@@ -256,7 +258,7 @@ def main():
     except Exception as e: sys.exit(f"Не вдалося відкрити {src}: {e}")
     total = len(scans) or load.doc.page_count
     base = (src.resolve() if src.is_dir() else src.with_suffix("")).name[:60]
-    out = src.resolve().parent / f"{base}-chytach"; img = out / "storinky"; img.mkdir(parents=True, exist_ok=True)
+    out = src.resolve().parent / f"{base}-chytach{'-shvydko' if o.shvydko else ''}"; img = out / "storinky"; img.mkdir(parents=True, exist_ok=True)
     pages = pages_arg(o.storinky, total); names = {str(n): scans[n - 1].name for n in pages} if scans else {}
     parts = prepare(src, pages, scans, img, o.akty, o.pidpyska)
     sf = out / ("stan-pidpyska.json" if o.pidpyska else "stan.json")
@@ -266,7 +268,7 @@ def main():
     if o.pidpyska:
         answers(out, state); state["save"](); T = tasks(out, parts, state, o.rehion, o.chytan); vsi = len(parts) * o.chytan
         if T:
-            print(f"Сторінок {len(pages)}, смуг {len(parts)}, читань {o.chytan}: готово {len(state['read'])} з {vsi}. Лишилося завдань: {len(T)}, на кожне один помічник «chytach», якому дати лише шлях:")
+            print(f"Сторінок {len(pages)}, смуг {len(parts)}, читань {o.chytan}: готово {len(state['read'])} з {vsi}. Лишилося завдань: {len(T)}, на кожне один помічник «200-hradusiv:{pomichnyk}», якому дати лише шлях:")
             for t in T: print(" ", t)
             print("Прізвищ, які шукаємо, помічникам не казати. Потім запустити цю саму команду ще раз.")
         if state["read"]: report(out, base, o.prizvyshcha, state, o.skhozhist, names)
