@@ -146,7 +146,7 @@ def spysok(L):
     for c, _, t in G:
         N = [n for n in sorted(L) if n > 1 and kolir(n) == c]
         if not N: continue
-        li = ''.join(f'<li class="{STAN[L[n].get("evidence", "oral")]}"><i>{rid(n)}</i>{h(" ".join(x for x in (L[n].get("surname", ""), L[n].get("given", "")) if x) or "ім\'я невідоме")}' + (f'<small>{h(", ".join(e.strip(" ,;") for e in L[n]["notes"]))}</small>' if L[n].get('notes') else '') + '</li>' for n in N)
+        li = ''.join(f'<li class="{STAN[L[n].get("evidence", "oral")]}"><i>{rid(n)}</i>{h(" ".join(x for x in (L[n].get("surname", ""), L[n].get("given", "")) if x) or NEVIDOMO)}' + (f'<small>{h(", ".join(e.strip(" ,;") for e in L[n]["notes"]))}</small>' if L[n].get('notes') else '') + '</li>' for n in N)
         out.append(f'<section class="{c}"><h3>{t}</h3><ol>{li}</ol></section>')
     return f'<h2>Хто є хто</h2><div class="who">{"".join(out)}</div>' if out else ''
 
@@ -155,6 +155,7 @@ def spysok(L):
 KOLORY = ''':root{--bg:#f1f4f7;--card:#fff;--ink:#18202c;--mut:#566173;--rule:#d5dbe3;--a:#1b4fa8;--b:#92306f;--c:#1e6b45;--d:#97490a;--r:#18202c}
 @media(prefers-color-scheme:dark){:root{--bg:#11161d;--card:#1b222c;--ink:#edf1f6;--mut:#a5b0bf;--rule:#333d4a;--a:#8fb6ff;--b:#f09bd2;--c:#7fd3a6;--d:#f3b071;--r:#edf1f6}}
 .a{--k:var(--a)}.b{--k:var(--b)}.c{--k:var(--c)}.d{--k:var(--d)}.r{--k:var(--r)}'''
+NEVIDOMO = "ім'я невідоме"
 KLITYNY = '''.bg{fill:var(--card)}.fr{fill:var(--k);fill-opacity:.1;stroke:var(--k);stroke-width:2.4;stroke-dasharray:9 6}.doc .fr{fill-opacity:1;stroke-dasharray:none}.pat .fr{fill-opacity:.03;stroke-dasharray:2 6;stroke-linecap:round}.none .fr{fill:none;stroke:var(--mut);stroke-opacity:.45;stroke-width:1.6;stroke-dasharray:2 6;stroke-linecap:round}
 .fs text{fill:var(--ink)}.fs .fk{font-weight:600;fill:var(--k)}.fs text.fs{font-weight:750}.fs .fg{font-weight:500}.fs .fe{fill:var(--mut)}.fs.doc text{fill:var(--card)}.tp{fill:none}.root{fill:var(--ink)}.rt{fill:var(--card);font-weight:800}.ring rect{fill:var(--card);stroke:var(--k);stroke-width:2}.ring circle{fill:none;stroke:var(--k);stroke-width:2.6}'''
 CSS = '*{box-sizing:border-box}' + KOLORY + '\n' + KLITYNY + '''
@@ -206,6 +207,9 @@ def brauzer():
 
 
 if __name__ == '__main__':
+    import sys as _s  # Windows: інакше українські літери ламають вивід
+    for _p in (_s.stdin, _s.stdout, _s.stderr):
+        if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument('json', nargs='?'); a.add_argument('--out'); a.add_argument('--png', action='store_true'); a.add_argument('--zrazok', action='store_true')
     x = a.parse_args()

@@ -9,12 +9,16 @@ kontrol.csv — сторінки, прочитані людиною, з коло
 import csv, sys
 from collections import Counter, defaultdict
 from chytach import fold, similar
+import sys as _s  # Windows: інакше українські літери ламають вивід
+for _p in (_s.stdin, _s.stdout, _s.stderr):
+    if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
 
 def load(p):
     d = defaultdict(list)
     for r in csv.DictReader(open(p, encoding="utf-8-sig", newline="")): d[int(r["сторінка"])].append(r)
     return d
 
+if len(sys.argv) != 3 or sys.argv[1].startswith("-"): sys.exit(__doc__)
 control, read = load(sys.argv[1]), load(sys.argv[2])
 total, lines = {"так": Counter(), "ні": Counter()}, []
 for page in sorted(control):

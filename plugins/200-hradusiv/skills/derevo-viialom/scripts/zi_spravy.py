@@ -65,6 +65,9 @@ def skhema(S, korin):
 
 
 if __name__ == '__main__':
+    import sys as _s  # Windows: інакше українські літери ламають вивід
+    for _p in (_s.stdin, _s.stdout, _s.stderr):
+        if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument('teka'); a.add_argument('--korin', default='P-0001'); a.add_argument('--nazva'); a.add_argument('--pidpys', default=''); a.add_argument('--out')
     x = a.parse_args(); S = Sprava(x.teka)

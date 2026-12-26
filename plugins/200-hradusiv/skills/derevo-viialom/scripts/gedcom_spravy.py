@@ -9,6 +9,9 @@
 import argparse, collections, datetime, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sprava_dani import DOVEDENO, Sprava
+import sys as _s  # Windows: інакше українські літери ламають вивід
+for _p in (_s.stdin, _s.stdout, _s.stderr):
+    if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
 
 _a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 _a.add_argument('teka'); _a.add_argument('out', nargs='?'); _a.add_argument('--korin', default='P-0001'); _a.add_argument('--lyshe-dovedene', action='store_true')

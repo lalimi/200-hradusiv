@@ -16,6 +16,9 @@ def nomer(f):
 
 
 if __name__ == '__main__':
+    import sys as _s  # Windows: інакше українські літери ламають вивід
+    for _p in (_s.stdin, _s.stdout, _s.stderr):
+        if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument('fajly', nargs='+'); a.add_argument('--pole', required=True); a.add_argument('--kolonok', type=int, default=2)
     a.add_argument('--mashtab', type=float, default=.6); a.add_argument('--na-arkush', type=int, default=12); a.add_argument('--out', default='mozaika.jpg')

@@ -44,6 +44,9 @@ def shukaty(q, ids):
 
 
 if __name__ == '__main__':
+    import sys as _s  # Windows: інакше українські літери ламають вивід
+    for _p in (_s.stdin, _s.stdout, _s.stderr):
+        if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument('zapyty', nargs='+'); a.add_argument('--filtr', help='додатковий регулярний вираз'); a.add_argument('--bud', action='store_true', help='не вимагати всіх слів запиту'); a.add_argument('--lim', type=int, default=40)
     x = a.parse_args()

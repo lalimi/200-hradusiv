@@ -72,6 +72,9 @@ def zhinoche(s):
 
 
 if __name__ == '__main__':
+    import sys as _s  # Windows: інакше українські літери ламають вивід
+    for _p in (_s.stdin, _s.stdout, _s.stderr):
+        if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument('prizvyshche'); a.add_argument('--povno', action='store_true', help='усі заміни на слух, не лише найчастіші')
     x = a.parse_args(); s = x.prizvyshche.strip().lower()

@@ -53,6 +53,9 @@ def shukaty(tekst, slova):
 
 
 if __name__ == '__main__':
+    import sys as _s  # Windows: інакше українські літери ламають вивід
+    for _p in (_s.stdin, _s.stdout, _s.stderr):
+        if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument('teka'); a.add_argument('--slova'); a.add_argument('--reiestr'); a.add_argument('--istoriia', action='store_true'); a.add_argument('--bez', action='append', default=[], help='слово зі списку, яке дозволене')
     x = a.parse_args(); W = set()

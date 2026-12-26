@@ -33,6 +33,9 @@ def nim(s): return ''.join(LAT.get(c, c) for c in s.lower().replace('ський'
 
 
 if __name__ == '__main__':
+    import sys as _s  # Windows: інакше українські літери ламають вивід
+    for _p in (_s.stdin, _s.stdout, _s.stderr):
+        if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument('prizvyshche'); a.add_argument('imia', nargs='?', default=''); a.add_argument('po_batkovi', nargs='?', default='')
     a.add_argument('--rosiiskoiu', help='готове російське написання «Прізвище Ім\'я По-батькові», якщо підказка скрипта хибна')

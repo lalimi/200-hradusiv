@@ -42,6 +42,9 @@ def styl(t, nazad=False):
 
 
 if __name__ == '__main__':
+    import sys as _s  # Windows: інакше українські літери ламають вивід
+    for _p in (_s.stdin, _s.stdout, _s.stderr):
+        if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     s = a.add_subparsers(dest='diia', required=True)
     p = s.add_parser('styl'); p.add_argument('data'); p.add_argument('--nazad', action='store_true')

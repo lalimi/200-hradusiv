@@ -89,6 +89,9 @@ def storinka(nazva):
 
 
 if __name__ == '__main__':
+    import sys as _s  # Windows: інакше українські літери ламають вивід
+    for _p in (_s.stdin, _s.stdout, _s.stderr):
+        if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     s = a.add_subparsers(dest='diia', required=True)
     p = s.add_parser('poshuk', help='пошук по всіх сторінках'); p.add_argument('zapyt'); p.add_argument('--lim', type=int, default=30)

@@ -222,6 +222,9 @@ class Server(ThreadingHTTPServer):
 
 
 if __name__ == '__main__':
+    import sys as _s  # Windows: інакше українські літери ламають вивід
+    for _p in (_s.stdin, _s.stdout, _s.stderr):
+        if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument('dzherelo', nargs='?', help='тека справи або derevo.json'); a.add_argument('--demo', action='store_true'); a.add_argument('--korin', default='P-0001'); a.add_argument('--nazva')
     a.add_argument('--fail', help='записати один файл і вийти'); a.add_argument('--bez-zhyvykh', action='store_true', help='разом із --fail: прибрати живих з файла')

@@ -228,7 +228,8 @@ section{{border-top:1px solid #ccc;padding:12px 0}}h2{{margin:0;font-size:20px}}
 <h1>{e(book)}</h1><p>Шукали: {e(", ".join(targets))}. Прочитано зображень: {len(state["read"])}, прізвищ: {len(rows)}, збігів: {len(hits)}.{f" Витрачено ≈ ${cost:.2f}." if cost else ""}</p>
 <p>Збіг — це підказка: відкрийте сторінку й перевірте очима. Якщо збігів немає, це ще не доказ, що родини в книзі немає.</p>
 {"<h2>Переглянути очима</h2><ul>" + bad + "</ul>" if bad else ""}{cards or "<p><b>Збігів немає.</b></p>"}</html>""", encoding="utf-8")
-    print(f"Збігів: {len(hits)}; не прочитано: {len(unread) + len(state['failed'])}. {f"Витрачено ≈ ${cost:.2f}" if cost else ""}\nЗвіт: {out / 'zvit.html'}")
+    vytraty = f"Витрачено ≈ ${cost:.2f}" if cost else ""
+    print(f"Збігів: {len(hits)}; не прочитано: {len(unread) + len(state['failed'])}. {vytraty}\nЗвіт: {out / 'zvit.html'}")
     for r in [g[0] for g in hits[:20]]: print(f"  {page(r[0])}: {r[1]} {r[2]} (схоже на {r[5]}, {round(r[6]*100)}%)")
 
 
@@ -281,4 +282,7 @@ def main():
     report(out, base, o.prizvyshcha, state, o.skhozhist, names)
 
 if __name__ == "__main__":
+    import sys as _s  # Windows: інакше українські літери ламають вивід
+    for _p in (_s.stdin, _s.stdout, _s.stderr):
+        if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
     main()

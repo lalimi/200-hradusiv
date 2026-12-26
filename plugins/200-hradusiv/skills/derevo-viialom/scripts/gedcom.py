@@ -20,6 +20,9 @@ def ryadok(riven, teg, t=''):
 
 
 if __name__ == '__main__':
+    import sys as _s  # Windows: інакше українські літери ламають вивід
+    for _p in (_s.stdin, _s.stdout, _s.stderr):
+        if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument('json'); a.add_argument('--out'); a.add_argument('--lyshe-dokumenty', action='store_true')
     x = a.parse_args(); D = json.load(open(x.json, encoding='utf-8')); L = {int(k): v for k, v in D['people'].items()}

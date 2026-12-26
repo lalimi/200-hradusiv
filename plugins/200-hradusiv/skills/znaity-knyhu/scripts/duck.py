@@ -78,6 +78,9 @@ def shyfr(x):
 
 
 if __name__ == '__main__':
+    import sys as _s  # Windows: інакше українські літери ламають вивід
+    for _p in (_s.stdin, _s.stdout, _s.stderr):
+        if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); q = a.add_subparsers(dest='d', required=True)
     p = q.add_parser('poshuk'); p.add_argument('nazva'); p.add_argument('--arkhiv'); p.add_argument('--onlain', action='store_true'); p.add_argument('--neshyvko', action='store_true')
     s = q.add_parser('shyfr'); s.add_argument('shyfr', nargs='+', metavar='архів фонд опис справа')

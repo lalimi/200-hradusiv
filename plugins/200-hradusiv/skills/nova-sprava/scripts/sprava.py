@@ -61,7 +61,7 @@ def ye(reg, nomery, shcho):
 
 def nova(x):
     t = Path(x.teka).expanduser()
-    r = subprocess.run([sys.executable, str(RUSHII / 'init_case.py'), '--case-dir', str(t), '--subject-label', x.khto, '--research-question', x.pytannia or f'Хто предки: {x.khto}'], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, str(RUSHII / 'init_case.py'), '--case-dir', str(t), '--subject-label', x.khto, '--research-question', x.pytannia or f'Хто предки: {x.khto}'], capture_output=True, encoding='utf-8', errors='replace')
     if r.returncode: stop('не вдалося створити справу. ' + ('У цій теці вже є справа, продовжуйте її.' if 'уже существуют' in r.stderr else r.stderr.strip()))
     with register_lock(t):
         P = Reiestr(t, 'liudy'); P.dodaty(preferred_label=x.khto, living_status=ZHYVA[x.zhyva], birth_estimate=x.rik or ''); P.zapys()
@@ -188,7 +188,7 @@ def stan(x):
     J = Reiestr(x.teka, 'poshuky').r; dali = [j for j in J if j['next_step'].strip()]
     if J: print(f'\nПошуків записано {len(J)}, без результату {sum(j["result_status"] == "not-found" for j in J)}.')
     if dali: print('Записано як наступне:'); [print('-', j['next_step']) for j in dali[-5:]]
-    r = subprocess.run([sys.executable, str(RUSHII / 'audit_evidence.py'), '--case-dir', x.teka], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, str(RUSHII / 'audit_evidence.py'), '--case-dir', x.teka], capture_output=True, encoding='utf-8', errors='replace')
     pom = [l for l in (r.stdout + r.stderr).splitlines() if re.match(r'\s*[-•]?\s*(ОШИБКА|ERROR|Ошибка)', l)] if r.returncode else []
     print('\nПеревірка реєстрів:', 'усе гаразд.' if not r.returncode else 'є помилки, деталі нижче (мовою базового скрипта).')
     if r.returncode: print('\n'.join(pom[:12]) or (r.stdout + r.stderr)[-1500:])
@@ -207,6 +207,9 @@ def zhyve(x):
 
 
 if __name__ == '__main__':
+    import sys as _s  # Windows: інакше українські літери ламають вивід
+    for _p in (_s.stdin, _s.stdout, _s.stderr):
+        if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); q = a.add_subparsers(dest='d', required=True, metavar='дія')
     def K(n, h):
         p = q.add_parser(n, help=h, description=h); p.add_argument('teka'); return p
