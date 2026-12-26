@@ -27,27 +27,33 @@ def batko(po):
     return '' if k in ('ич', 'ична', 'вна') else o
 
 
-if __name__ == '__main__':
-    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument('teka'); a.add_argument('--korin', default='P-0001'); a.add_argument('--nazva'); a.add_argument('--pidpys', default=''); a.add_argument('--out')
-    x = a.parse_args(); S = Sprava(x.teka)
-    if x.korin not in S.P: sys.exit(f'Людини {x.korin} немає в person-register.csv')
-    N, L, uv = {1: x.korin}, {}, list(S.poza)
+RANH = {'document': 0, 'oral': 1, 'patronymic': 2, '': 3}
+
+
+def korotko(s, maks=26):
+    """Для клітинки: лише суть до першої дужки чи коми, дата звичайним записом, без слів, обрізаних посередині."""
+    s = re.sub(r'\b(\d{4})-(\d\d)-(\d\d)\b', r'\3.\2.\1', re.split(r'[;:,(]', s)[0].strip())
+    return s if len(s) <= maks else s[:maks + 1].rsplit(' ', 1)[0].rstrip(' ,.') + '…'
+
+
+def skhema(S, korin):
+    """Реєстри -> ({номер у дереві: person_id}, клітинки, шлюби, застереження)."""
+    N, L, uv = {1: korin}, {}, list(S.poza)
     for n in range(1, 128):
         if n not in N: continue
-        p = N[n]; r = S.P[p]; g, s = S.imia(p); q = {'given': g}
+        p = N[n]; r = S.P[p]; g, s = S.imia(p); q = {'given': g.split(' / ')[0]}   # другий варіант імені видно в картці
         if s: q['surname'] = s
-        rik = re.search(r'(1[5-9]|20)\d\d', r['birth_estimate']); d = r['death_estimate'].strip()
+        rik = re.search(r'(1[5-9]|20)\d\d', r['birth_estimate']); d = korotko(r['death_estimate'])
         if S.zhyva(p): nt = [f'нар. {rik[0]}'] if rik and n > 1 else []
-        else: nt = [v for v in (f"нар. {r['birth_estimate'].split(';')[0].strip()[:24]}" if r['birth_estimate'].strip() else '', f'пом. {d[:24]}' if re.match(r'\d', d) else re.split(r'[;(]', r['places'])[0].strip()[:28]) if v]
+        else: nt = [v for v in (f"нар. {korotko(r['birth_estimate'])}" if korotko(r['birth_estimate']) else '', f'пом. {d}' if re.match(r'\d', d) else korotko(r['places'])) if v]
         if nt: q['notes'] = nt
         if n > 1: q['evidence'] = S.batky[N[n // 2]][p][2]
         L[n] = q
-        for b, (rol, st, dok, why) in S.batky.get(p, {}).items():
+        for b, (rol, st, dok, why) in sorted(S.batky.get(p, {}).items(), key=lambda t: RANH[t[1][2]]):   # місце дістається тому, хто краще доведений
             z = {'F': 'M', 'M': 'F'}.get(rol) or S.stat(b); m = 2 * n if z == 'M' else 2 * n + 1
             if not dok: uv.append(f'{S.pidpys(b)} → {S.pidpys(p)}: гіпотеза ({st}), на дерево не потрапляє')
             elif z == 'U': uv.append(f'{S.pidpys(b)}: не видно, тато це чи мама. Запишіть зв\'язок як father-of або mother-of')
-            elif m in N: uv.append(f'{S.pidpys(p)}: два кандидати на місце {"тата" if z == "M" else "мами"} ({S.pidpys(N[m])} і {S.pidpys(b)}). Показано першого, розберіться в реєстрі')
+            elif m in N: uv.append(f'{S.pidpys(p)}: два кандидати на місце {"тата" if z == "M" else "мами"} ({S.pidpys(N[m])} і {S.pidpys(b)}). Показано краще підтвердженого, розберіться в реєстрі')
             elif m > 127: uv.append(f'{S.pidpys(b)}: далі шостого покоління, зробіть окреме дерево')
             else: N[m] = b
     for n in [n for n in sorted(L) if n > 1 and 2 * n not in L and 2 * n < 128]:
@@ -55,6 +61,15 @@ if __name__ == '__main__':
         b = batko(t[1]) if len(t) > 1 else ''
         if b: L[2 * n] = {'given': b, 'evidence': 'patronymic'}
     shl = [n for n in sorted(N) if n > 1 and n % 2 == 0 and n + 1 in N and S.shliub.get(N[n], {}).get(N[n + 1], ('', ''))[1] == 'document']
+    return N, L, shl, uv
+
+
+if __name__ == '__main__':
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument('teka'); a.add_argument('--korin', default='P-0001'); a.add_argument('--nazva'); a.add_argument('--pidpys', default=''); a.add_argument('--out')
+    x = a.parse_args(); S = Sprava(x.teka)
+    if x.korin not in S.P: sys.exit(f'Людини {x.korin} немає в person-register.csv')
+    N, L, shl, uv = skhema(S, x.korin)
     D = {'title': x.nazva or 'Родинне дерево', 'subtitle': x.pidpys, 'people': {str(n): L[n] for n in sorted(L)}, 'marriages': shl}
     out = x.out or os.path.join(x.teka, 'derevo.json')
     json.dump(D, open(out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)

@@ -24,6 +24,8 @@ class Sprava:
         self.cfg = json.load(open(n, encoding='utf-8')) if os.path.exists(n) else {}
         self.batky = collections.defaultdict(dict)   # дитина -> {батько чи мати: (роль, статус, доказ, пояснення)}
         self.shliub = collections.defaultdict(dict)
+        self.docs = {}                               # (дитина, батько чи мати) або (він, вона) -> [номери документів]
+        self.rodyna = collections.defaultdict(set)   # брати й сестри
         self.poza = []
         for r in riadky(teka, 'relationship-register.csv'):
             a, b, t, s = r['person_a_id'], r['person_b_id'], r['relationship_type'].strip().lower().replace('_', '-'), r['status'].strip()
@@ -31,8 +33,12 @@ class Sprava:
             if t in ('child-of', 'son-of', 'daughter-of'): a, b, t = b, a, 'parent-of'
             if s == 'contradicted':
                 self.poza.append(f'{r["relationship_id"]}: спростовано, не показую'); continue
+            D = [x for x in re.split(r'[;,\s]+', r['supporting_artifact_ids']) if x in self.A]
             if t in ('father-of', 'mother-of', 'parent-of'):
+                self.docs[b, a] = D
                 self.batky[b][a] = ({'father-of': 'F', 'mother-of': 'M'}.get(t, ''), s, self.dokaz(r), r['rationale'])
+            elif t in ('sibling-of', 'sibling', 'brother-of', 'sister-of'):
+                if s in DOVEDENO: self.rodyna[a].add(b); self.rodyna[b].add(a)
             elif t in ('spouse-of', 'spouse', 'married-to'):
                 self.shliub[a][b] = self.shliub[b][a] = (s, self.dokaz(r), r['rationale'])
 
@@ -69,5 +75,17 @@ class Sprava:
         g = self.imia(pid)[0].split(' ')[0]
         if not g: return 'U'
         return 'M' if g in CHOL_A or not g.endswith(('а', 'я')) else 'F'
+
+    def braty(self, pid):
+        """Брати й сестри: записані прямо або через спільного тата чи маму."""
+        o = set(self.rodyna.get(pid, ()))
+        for b, v in self.batky.get(pid, {}).items():
+            if v[2]: o |= {d for d, w in self.batky.items() if d != pid and w.get(b, ('', '', ''))[2]}
+        return sorted(o)
+
+    def brakuie(self, pid):
+        """Що треба з'ясувати, перш ніж шукати книгу з його чи її народженням."""
+        r = self.P[pid]; v = re.search(r'\b(1[5-9]\d\d|20\d\d)\b', r['birth_estimate'] or '')
+        return [n for n, ok in (('рік народження', v), ('село', r['places'].strip()), ('віра', r['confession_or_community_as_recorded'].strip() or (v and int(v[0]) >= 1925))) if not ok]
 
     def zhyva(self, pid): return not self.P[pid]['living_status'].strip().lower().startswith('deceased')

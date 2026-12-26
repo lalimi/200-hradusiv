@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
-"""Читач: дешево шукає прізвища в рукописних книгах (PDF).
+"""Читач: дешево шукає прізвища в рукописних книгах (PDF або тека зі сканами).
 
-Модель Claude Haiku 5.5 виписує всі прізвища зі сторінок, програма порівнює їх
-з вашим списком і складає звіт зі сторінками, які варто відкрити самій.
+Слабка й дешева модель Claude Haiku виписує всі прізвища зі сторінок, не знаючи, кого шукають.
+Програма порівнює їх з вашим списком і складає звіт зі сторінками, які варто відкрити.
 Це сито, а не остаточне читання: кожен збіг перевіряйте очима.
 
-  python3 chytach.py книга.pdf --storinky 118-129 --prizvyshcha Петренко Вигаданюк
-  ... ті самі слова + --tak        надіслати (без --tak лише показує ціну)
+Два способи заплатити за читання:
+
+  --pidpyska  у межах підписки Claude, ключ не потрібен. Програма ріже сторінки й готує завдання,
+              Claude роздає їх помічникам «chytach», а та сама команда вдруге складає звіт.
+  --tak       через Claude API з ключем, пакетом: для цілих книг. Без --tak лише показує ціну.
+
+  python3 chytach.py skany/ --prizvyshcha Петренко Вигаданюк --pidpyska
+  python3 chytach.py книга.pdf --storinky 118-129 --prizvyshcha Петренко Вигаданюк [--tak]
 
 Регіон можна підказати моделі англійською: --rehion "Poltava region, Ukraine".
 Для книг РАЦС (один акт на сторінку) додайте --akty. Уже прочитану книгу можна
@@ -20,6 +26,8 @@ PRICE_IN, PRICE_OUT = 0.05, 0.25      # $ за 1 млн токенів, паке
 MAX_EDGE, MAX_TOKENS = 2576, 4784     # межі зображення для моделі
 OUT_GUESS = 1500                      # припущення: токенів відповіді на пів розвороту
 BATCH_BYTES = 150_000_000             # межа API — 256 МБ на пакет
+SMUHA = 1800                          # ширина смуги для помічника: дрібні скани збільшуються до неї
+PO_SKILKY = 3                         # смуг на одного помічника
 
 PROMPT = """This is a scan from a parish or civil register{region} (1780s-1940s), handwritten in Russian (often pre-reform spelling) or Ukrainian. It may be a list of households, a table of entries, or one act on a printed form.
 
@@ -77,24 +85,60 @@ def shrink(im):
     while tokens(round(w * k), round(h * k)) > MAX_TOKENS: k *= 0.99
     return im if k == 1.0 else im.resize((round(w * k), round(h * k)), Image.LANCZOS)
 
-def prepare(pdf, pages, folder, whole):
-    """Зберігає сторінки як JPEG; розворот розрізає на дві половини з нахлестом (крім --akty)."""
-    import pymupdf
+def images(src):
+    """Скани в теці чи окремі картинки, у природному порядку назв."""
+    F = [f for f in (src.iterdir() if src.is_dir() else [src]) if f.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")]
+    return sorted(F, key=lambda f: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", f.name)])
+
+def load(src, n, scans):
     from PIL import Image
-    doc, parts = pymupdf.open(pdf), []
+    if scans: return Image.open(scans[n - 1]).convert("L")
+    import pymupdf
+    page = load.doc[n - 1]
+    zoom = min(5000 / max(page.rect.width, page.rect.height), 6)
+    native = max((i["width"] / page.rect.width for i in page.get_image_info()), default=2)
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(min(zoom, native), min(zoom, native)), colorspace=pymupdf.csGRAY)
+    return Image.frombytes("L", (pix.width, pix.height), pix.samples)
+
+def prepare(src, pages, scans, folder, whole, tiles):
+    """Зберігає сторінки як JPEG; розворот розрізає на дві половини з нахлестом (крім --akty).
+    Для помічників ще ріже на смуги з нахлестом і збільшує: цілу сторінку слабка модель читає помітно гірше."""
+    parts = []
     for n in pages:
-        page = doc[n - 1]
-        zoom = min(5000 / max(page.rect.width, page.rect.height), 6)
-        native = max((i["width"] / page.rect.width for i in page.get_image_info()), default=2)
-        pix = page.get_pixmap(matrix=pymupdf.Matrix(min(zoom, native), min(zoom, native)), colorspace=pymupdf.csGRAY)
-        im = Image.frombytes("L", (pix.width, pix.height), pix.samples)
-        w, h = im.size
+        im = load(src, n, scans); w, h = im.size
         halves = {"l": im.crop((0, 0, int(w * .53), h)), "p": im.crop((int(w * .47), 0, w, h))} if w > h * 1.1 and not whole else {"a": im}
         for side, part in halves.items():
-            f = folder / f"s{n:04d}{side}.jpg"
-            part = shrink(part); part.save(f, quality=85)
-            parts.append((f"s{n:04d}{side}", f, tokens(*part.size)))
+            pw, ph = part.size
+            k = max(1, min(6, round(ph / pw * 2))) if tiles else 1; step = ph / k
+            rows = {str(i + 1): part.crop((0, int(max(0, step * (i - .12))), pw, int(min(ph, step * (i + 1.12))))) for i in range(k)} if k > 1 else {"": part}
+            for row, t in rows.items():
+                cid = f"s{n:04d}{side}{row}"; f = folder / f"{cid}.jpg"
+                if tiles: z = min(SMUHA / t.width, 2.5); t = t.resize((round(t.width * z), round(t.height * z)))
+                t = shrink(t); t.save(f, quality=88)
+                parts.append((cid, f, tokens(*t.size)))
     return parts
+
+
+# ---------- помічники у межах підписки ----------
+def tasks(out, parts, state, region, times):
+    """Пише завдання для помічників. Шуканих прізвищ там немає навмисно: інакше модель «побачить» саме їх."""
+    zav, vid = out / "zavdannia", out / "vidpovidi"; zav.mkdir(exist_ok=True); vid.mkdir(exist_ok=True)
+    for f in zav.glob("*.json"): f.unlink()
+    todo = [(f"{c}{'' if t == 1 else f'.{t}'}", p) for t in range(1, times + 1) for c, p, _ in parts]
+    todo = [x for x in todo if x[0] not in state["read"]]; files = []
+    for k in range(0, len(todo), PO_SKILKY):
+        f = zav / f"{k // PO_SKILKY + 1:03d}.json"; files.append(f)
+        f.write_text(json.dumps({"region": region or "unknown, former Russian Empire or USSR", "pages": [{"image": str(p.resolve()), "answer": str((vid / f"{c}.json").resolve())} for c, p in todo[k:k + PO_SKILKY]]}, ensure_ascii=False, indent=1), "utf-8")
+    return files
+
+def answers(out, state):
+    """Забирає відповіді помічників; зіпсовані лишає в черзі."""
+    for f in sorted((out / "vidpovidi").glob("s*.json")):
+        try:
+            d = json.loads(f.read_text("utf-8-sig"))
+            d = {"legible": bool(d["legible"]), "people": [{"surname": str(p["surname"]), "name": str(p.get("name") or ""), "role": str(p.get("role") or ""), "sure": bool(p.get("sure"))} for p in d["people"]]}
+        except (ValueError, KeyError, TypeError) as e: state["failed"][f.stem] = f"відповідь зіпсована: {e}"; continue
+        state["read"][f.stem] = d; state["failed"].pop(f.stem, None)
 
 
 # ---------- робота з API ----------
@@ -149,56 +193,83 @@ def collect(cl, state, wait):
 
 # ---------- звіт ----------
 SIDE = {"l": "ліва половина", "p": "права половина", "a": ""}
+def where(cid):
+    cid = cid.split(".")[0]; return ", ".join(x for x in (SIDE[cid[5]], f"смуга {cid[6:]} згори" if cid[6:] else "") if x)
 
-def report(out, book, targets, state, limit):
+def report(out, book, targets, state, limit, names):
     rows, unread = [], []
     for cid, d in sorted(state["read"].items()):
-        n, side = int(cid[1:5]), cid[5]
         if not d["legible"]: unread.append(cid)
         for p in d["people"]:
             s, t = best(p["surname"], targets)
-            rows.append((n, side, p["surname"], p["name"], p["role"], p["sure"], t if s >= limit else "", round(s, 2)))
-    with open(out / "usi-prizvyshcha.csv", "w", encoding="utf-8-sig", newline="") as f:
-        w = csv.writer(f); w.writerow(["сторінка", "половина", "прізвище", "ім'я", "хто", "впевнено", "схоже на", "схожість"])
-        w.writerows([(r[0], SIDE[r[1]], *r[2:5], "так" if r[5] else "ні", *r[6:]) for r in rows])
-    hits = sorted((r for r in rows if r[6]), key=lambda r: (-r[7], r[0]))
+            rows.append((cid, p["surname"], p["name"], p["role"], p["sure"], t if s >= limit else "", round(s, 2)))
     e = html.escape
-    def page(cid): return f"стор. {int(cid[1:5])}" + (f", {SIDE[cid[5]]}" if SIDE[cid[5]] else "")
-    bad = "".join(f"<li>{page(c)}: {e(why)}</li>" for c, why in
+    def page(cid):
+        n = int(cid[1:5]); return (names.get(str(n)) or f"стор. {n}") + (f", {where(cid)}" if where(cid) else "")
+    with open(out / "usi-prizvyshcha.csv", "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f); w.writerow(["сторінка", "прізвище", "ім'я", "хто", "впевнено", "схоже на", "схожість"])
+        w.writerows([(page(r[0]), *r[1:4], "так" if r[4] else "ні", *r[5:]) for r in rows])
+    # той самий запис видно в сусідній смузі й у другому читанні: збираємо в один збіг
+    G = {}
+    for r in rows:
+        if r[5]: G.setdefault((r[0][:6], r[5]), []).append(r)
+    hits = sorted((sorted(g, key=lambda r: -r[6]) for g in G.values()), key=lambda g: (-g[0][6], g[0][0]))
+    bad = "".join(f"<li>{e(page(c))}: {e(why)}</li>" for c, why in
                   [(c, "рукопис не прочитано") for c in unread] + sorted((c, f"помилка ({w})") for c, w in state["failed"].items()))
-    cards = "".join(f'<section><h2>{e(r[2])} <small>схоже на {e(r[6])}, {round(r[7]*100)}%</small></h2>'
-                    f'<p>{page(f"s{r[0]:04d}{r[1]}")} · {e(r[3])} · {e(r[4])}{"" if r[5] else " · читання непевне"}</p>'
-                    f'<a href="storinky/s{r[0]:04d}{r[1]}.jpg"><img loading="lazy" src="storinky/s{r[0]:04d}{r[1]}.jpg" alt=""></a></section>' for r in hits)
+    cards = ""
+    for g in hits:
+        r = g[0]; img = f'storinky/{r[0].split(".")[0]}.jpg'; other = sorted({x[1] for x in g} - {r[1]})
+        cards += (f'<section><h2>{e(r[1])} <small>схоже на {e(r[5])}, {round(r[6]*100)}%</small></h2><p>{e(page(r[0]))} · {e(r[2])} · {e(r[3])}{"" if r[4] else " · читання непевне"}'
+                  f'{" · ще прочитано як " + e(", ".join(other)) if other else ""}</p><a href="{img}"><img loading="lazy" src="{img}" alt=""></a></section>')
     cost = (state["usage"][0] * PRICE_IN + state["usage"][1] * PRICE_OUT) / 1e6
     (out / "zvit.html").write_text(f"""<!doctype html><html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Звіт читача</title><style>body{{font:16px/1.5 system-ui;max-width:900px;margin:24px auto;padding:0 16px;color:#222;background:#fff}}
 section{{border-top:1px solid #ccc;padding:12px 0}}h2{{margin:0;font-size:20px}}small{{font-weight:400;color:#666}}img{{max-width:100%}}</style>
-<h1>{e(book)}</h1><p>Шукали: {e(", ".join(targets))}. Прочитано зображень: {len(state["read"])}, прізвищ: {len(rows)}, збігів: {len(hits)}. Витрачено ≈ ${cost:.2f}.</p>
+<h1>{e(book)}</h1><p>Шукали: {e(", ".join(targets))}. Прочитано зображень: {len(state["read"])}, прізвищ: {len(rows)}, збігів: {len(hits)}.{f" Витрачено ≈ ${cost:.2f}." if cost else ""}</p>
 <p>Збіг — це підказка: відкрийте сторінку й перевірте очима. Якщо збігів немає, це ще не доказ, що родини в книзі немає.</p>
-{"<h2>Переглянути самій</h2><ul>" + bad + "</ul>" if bad else ""}{cards or "<p><b>Збігів немає.</b></p>"}</html>""", encoding="utf-8")
-    print(f"Збігів: {len(hits)}; не прочитано: {len(unread) + len(state['failed'])}. Витрачено ≈ ${cost:.2f}\nЗвіт: {out / 'zvit.html'}")
-    for r in hits[:20]: print(f"  стор. {r[0]} {SIDE[r[1]]}: {r[2]} {r[3]} (схоже на {r[6]}, {round(r[7]*100)}%)")
+{"<h2>Переглянути очима</h2><ul>" + bad + "</ul>" if bad else ""}{cards or "<p><b>Збігів немає.</b></p>"}</html>""", encoding="utf-8")
+    print(f"Збігів: {len(hits)}; не прочитано: {len(unread) + len(state['failed'])}. {f"Витрачено ≈ ${cost:.2f}" if cost else ""}\nЗвіт: {out / 'zvit.html'}")
+    for r in [g[0] for g in hits[:20]]: print(f"  {page(r[0])}: {r[1]} {r[2]} (схоже на {r[5]}, {round(r[6]*100)}%)")
 
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("pdf"); a.add_argument("--storinky", help="напр. 118-129 або 5,7,10-20; без цього вся книга")
+    a.add_argument("knyha", help="PDF, тека зі сканами або одна картинка"); a.add_argument("--storinky", help="напр. 118-129 або 5,7,10-20; без цього вся книга")
     a.add_argument("--prizvyshcha", nargs="+", required=True)
     a.add_argument("--akty", action="store_true", help="книга РАЦС: один акт на сторінку, не розрізати")
     a.add_argument("--rehion", default="", help="губернія чи область англійською, підказка для моделі")
     a.add_argument("--skhozhist", type=float, default=0.65, help="поріг схожості 0–1; менше = більше підказок")
-    a.add_argument("--tak", action="store_true", help="надіслати й заплатити")
+    a.add_argument("--pidpyska", action="store_true", help="читати помічниками Claude у межах підписки, без ключа")
+    a.add_argument("--chytan", type=int, default=2, choices=(1, 2, 3), help="лише для --pidpyska: скільки незалежних читань кожної смуги, типово 2")
+    a.add_argument("--tak", action="store_true", help="надіслати через API й заплатити")
     a.add_argument("--pauza", type=int, default=60, help=argparse.SUPPRESS)
     o = a.parse_args()
-    import pymupdf
-    pdf = Path(o.pdf)
-    out = pdf.parent / (pdf.stem[:60] + "-chytach"); img = out / "storinky"; img.mkdir(parents=True, exist_ok=True)
-    pages = pages_arg(o.storinky, pymupdf.open(pdf).page_count)
-    parts = prepare(pdf, pages, img, o.akty)
-    sf = out / "stan.json"
+    if o.pidpyska and o.tak: a.error("--pidpyska і --tak разом не бувають: оберіть щось одне")
+    src = Path(o.knyha)
+    if not src.exists(): sys.exit(f"Немає {src}")
+    scans = [] if src.suffix.lower() == ".pdf" else images(src)
+    try:
+        import PIL
+        if not scans: import pymupdf; load.doc = pymupdf.open(src)
+    except ImportError as e: sys.exit(f"Бракує бібліотеки: pip install pillow{'' if scans else ' pymupdf'} ({e})")
+    except Exception as e: sys.exit(f"Не вдалося відкрити {src}: {e}")
+    total = len(scans) or load.doc.page_count
+    base = (src.resolve() if src.is_dir() else src.with_suffix("")).name[:60]
+    out = src.resolve().parent / f"{base}-chytach"; img = out / "storinky"; img.mkdir(parents=True, exist_ok=True)
+    pages = pages_arg(o.storinky, total); names = {str(n): scans[n - 1].name for n in pages} if scans else {}
+    parts = prepare(src, pages, scans, img, o.akty, o.pidpyska)
+    sf = out / ("stan-pidpyska.json" if o.pidpyska else "stan.json")
     state = json.loads(sf.read_text("utf-8")) if sf.exists() else {"batches": [], "sent": [], "done": [], "read": {}, "failed": {}, "usage": [0, 0]}
     state["save"] = lambda: sf.write_text(json.dumps({k: v for k, v in state.items() if k not in ("save", "prompt")}, ensure_ascii=False), "utf-8")
     state["prompt"] = PROMPT.replace("{region}", f" of {o.rehion}" if o.rehion else "")
+    if o.pidpyska:
+        answers(out, state); state["save"](); T = tasks(out, parts, state, o.rehion, o.chytan); vsi = len(parts) * o.chytan
+        if T:
+            print(f"Сторінок {len(pages)}, смуг {len(parts)}, читань {o.chytan}: готово {len(state['read'])} з {vsi}. Лишилося завдань: {len(T)}, на кожне один помічник «chytach», якому дати лише шлях:")
+            for t in T: print(" ", t)
+            print("Прізвищ, які шукаємо, помічникам не казати. Потім запустити цю саму команду ще раз.")
+        if state["read"]: report(out, base, o.prizvyshcha, state, o.skhozhist, names)
+        return
     new = [p for p in parts if p[0] not in state["sent"]]
     cost = sum((t + 700) * PRICE_IN + OUT_GUESS * PRICE_OUT for _, _, t in new) / 1e6
     print(f"Сторінок: {len(pages)}, нових зображень: {len(new)}. Орієнтовна ціна: ${cost:.3f}")
@@ -207,7 +278,7 @@ def main():
         if not state["read"]: return
     elif new or any(b not in state["done"] for b in state["batches"]):
         cl = client(); send(cl, parts, state); collect(cl, state, o.pauza)
-    report(out, pdf.stem, o.prizvyshcha, state, o.skhozhist)
+    report(out, base, o.prizvyshcha, state, o.skhozhist, names)
 
 if __name__ == "__main__":
     main()

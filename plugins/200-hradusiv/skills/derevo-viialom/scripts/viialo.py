@@ -99,14 +99,15 @@ def ramka(L):
     return -max(V) - 8, -max(T) - 8, max(V) + max(X) + 16, max(T) + max(B) + 16
 
 
-def svg(D):
+def klityny(D):
+    """Частини малюнка окремо: {номер: клітинка}, {номер чоловіка: знак шлюбу}, центр."""
     L = {int(k): v for k, v in D['people'].items()}
-    o = []
+    K, Z = {}, {}
     for n in sorted(L):
         if n == 1: continue
         p = L[n]; g, a, b = misce(n); r0, r1 = R[g]; m = (a + b) / 2; st = STAN[p.get('evidence', 'oral')]
-        d = sektor(r0, r1, a, b); full = ' '.join(x for x in (p.get('surname', ''), p.get('given', '')) if x) or 'ім\'я невідоме'
-        o.append(f'<g class="fs {kolir(n)} {st}"><title>{h(rid(n))}: {h(full)}</title><path class="bg" d="{d}"/><path class="fr" d="{d}"/>')
+        o = []; d = sektor(r0, r1, a, b); full = ' '.join(x for x in (p.get('surname', ''), p.get('given', '')) if x) or 'ім\'я невідоме'
+        o.append(f'<g class="fs {kolir(n)} {st}" data-n="{n}"><title>{h(rid(n))}: {h(full)}</title><path class="bg" d="{d}"/><path class="fr" d="{d}"/>')
         duga = rad(b - a) * (r0 + r1) / 2
         if g < 5:
             T = riadky(n, p, duga - 18, r1 - r0 - 12); tot = sum(SIZE[c][1] for c, _ in T); r = (r0 + r1) / 2 + tot / 2
@@ -120,17 +121,22 @@ def svg(D):
                 fs, lh = SIZE[c]; y += lh
                 o.append(f'<text class="f{c}" font-size="{fs}" data-w="{r1 - r0 - 16}" text-anchor="middle" y="{y - lh * .27:.1f}">{h(t)}</text>')
             o.append('</g>')
-        o.append('</g>')
+        o.append('</g>'); K[n] = ''.join(o)
     for q in porozhni(L):  # порожня клітинка показує, кого ще шукати
         g, a, b = misce(q); r0, r1 = R[g]; rm = (r0 + r1) / 2 - 6
-        o.append(f'<g class="fs none"><path class="fr" d="{sektor(r0, r1, a, b)}"/><path id="u{q}" class="tp" d="M{P(rm, a)}A{rm} {rm} 0 0 1 {P(rm, b)}"/><text class="fe" font-size="17" data-w="{rad(b - a) * rm - 14:.0f}"><textPath href="#u{q}" startOffset="50%" text-anchor="middle">{("невідомий", "невідома")[q % 2]}</textPath></text></g>')
+        K[q] = (f'<g class="fs none" data-n="{q}"><path class="fr" d="{sektor(r0, r1, a, b)}"/><path id="u{q}" class="tp" d="M{P(rm, a)}A{rm} {rm} 0 0 1 {P(rm, b)}"/><text class="fe" font-size="17" data-w="{rad(b - a) * rm - 14:.0f}"><textPath href="#u{q}" startOffset="50%" text-anchor="middle">{("невідомий", "невідома")[q % 2]}</textPath></text></g>')
     for n in D.get('marriages', []):
         n -= n % 2; g, a, b = misce(n); r = R[g][0] + 26; q = rad(b)
-        o.append(f'<g class="ring {kolir(n)}" transform="translate({r * sin(q):.1f} {-r * cos(q):.1f}) rotate({b:.2f})"><rect x="-21" y="-14" width="42" height="28" rx="14"/><circle cx="-5.5" r="7.5"/><circle cx="5.5" r="7.5"/></g>')
+        Z[n] = (f'<g class="ring {kolir(n)}" transform="translate({r * sin(q):.1f} {-r * cos(q):.1f}) rotate({b:.2f})"><rect x="-21" y="-14" width="42" height="28" rx="14"/><circle cx="-5.5" r="7.5"/><circle cx="5.5" r="7.5"/></g>')
     kor = L[1].get('given', 'Я').split()[0]
-    o.append(f'<circle class="root" r="{R[0][1]}"/><text class="rt" y="12" data-w="180" font-size="40" text-anchor="middle">{h(kor)}</text>')
+    return K, Z, (f'<circle class="root" r="{R[0][1]}"/><text class="rt" y="12" data-w="180" font-size="40" text-anchor="middle">{h(kor)}</text>')
+
+
+def svg(D):
+    L = {int(k): v for k, v in D['people'].items()}
+    K, Z, C = klityny(D); kor = L[1].get('given', 'Я').split()[0]
     x, y, w, v = ramka(L)
-    return f'<svg class="fansvg" style="max-width:{w * 1.15:.0f}px" viewBox="{x:.0f} {y:.0f} {w:.0f} {v:.0f}" role="img" aria-label="Дерево віялом: у центрі {h(kor)}, ліворуч рід тата, праворуч рід мами">{"".join(o)}</svg>'
+    return f'<svg class="fansvg" style="max-width:{w * 1.15:.0f}px" viewBox="{x:.0f} {y:.0f} {w:.0f} {v:.0f}" role="img" aria-label="Дерево віялом: у центрі {h(kor)}, ліворуч рід тата, праворуч рід мами">{"".join([*K.values(), *Z.values(), C])}</svg>'
 
 
 
@@ -145,13 +151,16 @@ def spysok(L):
     return f'<h2>Хто є хто</h2><div class="who">{"".join(out)}</div>' if out else ''
 
 
-CSS = '''*{box-sizing:border-box}:root{--bg:#f1f4f7;--card:#fff;--ink:#18202c;--mut:#566173;--rule:#d5dbe3;--a:#1b4fa8;--b:#92306f;--c:#1e6b45;--d:#97490a;--r:#18202c}
+# кольори й клітинки спільні з живим вікном (zhyve.py)
+KOLORY = ''':root{--bg:#f1f4f7;--card:#fff;--ink:#18202c;--mut:#566173;--rule:#d5dbe3;--a:#1b4fa8;--b:#92306f;--c:#1e6b45;--d:#97490a;--r:#18202c}
 @media(prefers-color-scheme:dark){:root{--bg:#11161d;--card:#1b222c;--ink:#edf1f6;--mut:#a5b0bf;--rule:#333d4a;--a:#8fb6ff;--b:#f09bd2;--c:#7fd3a6;--d:#f3b071;--r:#edf1f6}}
+.a{--k:var(--a)}.b{--k:var(--b)}.c{--k:var(--c)}.d{--k:var(--d)}.r{--k:var(--r)}'''
+KLITYNY = '''.bg{fill:var(--card)}.fr{fill:var(--k);fill-opacity:.1;stroke:var(--k);stroke-width:2.4;stroke-dasharray:9 6}.doc .fr{fill-opacity:1;stroke-dasharray:none}.pat .fr{fill-opacity:.03;stroke-dasharray:2 6;stroke-linecap:round}.none .fr{fill:none;stroke:var(--mut);stroke-opacity:.45;stroke-width:1.6;stroke-dasharray:2 6;stroke-linecap:round}
+.fs text{fill:var(--ink)}.fs .fk{font-weight:600;fill:var(--k)}.fs text.fs{font-weight:750}.fs .fg{font-weight:500}.fs .fe{fill:var(--mut)}.fs.doc text{fill:var(--card)}.tp{fill:none}.root{fill:var(--ink)}.rt{fill:var(--card);font-weight:800}.ring rect{fill:var(--card);stroke:var(--k);stroke-width:2}.ring circle{fill:none;stroke:var(--k);stroke-width:2.6}'''
+CSS = '*{box-sizing:border-box}' + KOLORY + '\n' + KLITYNY + '''
 body{margin:0;background:var(--bg);color:var(--ink);font:400 18px/1.5 Golos,system-ui,sans-serif}main{max-width:1440px;margin:auto;padding:44px 28px 72px}h1{font-size:clamp(34px,5vw,56px);line-height:1.05;margin:0 0 12px;font-weight:850;letter-spacing:-.02em}h2{font-size:28px;margin:52px 0 16px}.sub{max-width:44em;margin:0 0 18px;color:var(--mut)}
 .key{display:flex;flex-wrap:wrap;gap:10px 28px;font-size:16px;margin:0 0 8px;padding:0;list-style:none}.key li{display:flex;align-items:center;gap:10px}.sw{width:34px;height:22px;border-radius:4px;border:2.4px solid var(--ink);background:var(--ink)}.sw.x{border-style:dashed;background:none}.sw.y{border-style:dotted;background:none}.key svg{width:44px;height:24px;fill:none;stroke:var(--ink);stroke-width:2.6}
-.fan{overflow:auto;-webkit-overflow-scrolling:touch;margin-top:10px}.fansvg{display:block;width:100%;height:auto;margin:0 auto;font-family:Golos,system-ui,sans-serif}.a{--k:var(--a)}.b{--k:var(--b)}.c{--k:var(--c)}.d{--k:var(--d)}.r{--k:var(--r)}
-.bg{fill:var(--card)}.fr{fill:var(--k);fill-opacity:.1;stroke:var(--k);stroke-width:2.4;stroke-dasharray:9 6}.doc .fr{fill-opacity:1;stroke-dasharray:none}.pat .fr{fill-opacity:.03;stroke-dasharray:2 6;stroke-linecap:round}.none .fr{fill:none;stroke:var(--mut);stroke-opacity:.45;stroke-width:1.6;stroke-dasharray:2 6;stroke-linecap:round}
-.fs text{fill:var(--ink)}.fs .fk{font-weight:600;fill:var(--k)}.fs text.fs{font-weight:750}.fs .fg{font-weight:500}.fs .fe{fill:var(--mut)}.fs.doc text{fill:var(--card)}.tp{fill:none}.root{fill:var(--ink)}.rt{fill:var(--card);font-weight:800}.ring rect{fill:var(--card);stroke:var(--k);stroke-width:2}.ring circle{fill:none;stroke:var(--k);stroke-width:2.6}
+.fan{overflow:auto;-webkit-overflow-scrolling:touch;margin-top:10px}.fansvg{display:block;width:100%;height:auto;margin:0 auto;font-family:Golos,system-ui,sans-serif}
 .who{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px}.who section{background:var(--card);border-radius:8px;border-top:6px solid var(--k);padding:18px 20px}.who h3{margin:0 0 8px;color:var(--k);font-size:19px}.who ol{list-style:none;padding:0;margin:0}.who li{padding:9px 0 9px 24px;border-top:1px solid var(--rule);position:relative;line-height:1.35}.who li::before{content:"";position:absolute;left:0;top:14px;width:13px;height:13px;border-radius:3px;border:2px dashed var(--k)}.who li.doc::before{background:var(--k);border-style:solid}.who li.pat::before{border-style:dotted}.who i{font-style:normal;color:var(--k);font-weight:650;font-size:14px;display:block}.who small{display:block;color:var(--mut);font-size:14.5px}
 .zoom{display:none}@media(max-width:700px){main{padding:28px 18px 56px}.zoom{display:inline-block;font:650 16px Golos,system-ui,sans-serif;color:var(--card);background:var(--ink);border:0;border-radius:8px;padding:12px 18px;margin-top:16px;min-height:44px}.fan.big{max-height:78vh;border:1px solid var(--rule);border-radius:8px}.fan.big .fansvg{width:1500px;max-width:none!important}}
 body.png .zoom,body.png .who,body.png h2{display:none}@media print{.zoom{display:none!important}body{background:#fff}main{padding:0}}'''
@@ -192,7 +201,7 @@ def storinka(D):
 
 
 def brauzer():
-    for x in (os.environ.get('CHROME_PATH'), '/opt/pw-browsers/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', *map(shutil.which, ('google-chrome', 'chromium', 'chromium-browser', 'chrome', 'msedge'))):
+    for x in (os.environ.get('CHROME_PATH'), '/opt/pw-browsers/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', *(os.path.join(os.environ.get(b, ''), v) for b in ('PROGRAMFILES', 'PROGRAMFILES(X86)', 'LOCALAPPDATA') for v in (r'Google\Chrome\Application\chrome.exe', r'Microsoft\Edge\Application\msedge.exe')), *map(shutil.which, ('google-chrome', 'chromium', 'chromium-browser', 'chrome', 'msedge'))):
         if x and os.path.isfile(x): return x
 
 

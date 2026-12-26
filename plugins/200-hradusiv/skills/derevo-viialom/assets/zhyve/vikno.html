@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>{{NAZVA}}</title>
+<style id="shryft">{{SHRYFT}}</style><style id="kolory">{{KLITYNY}}</style><style>{{CSS}}</style></head>
+<body data-fajl="{{FAJL}}">
+<header><div><h1 id="nazva"></h1><p id="pidsumok"></p></div>
+<div class="diyi"><button id="hraty" type="button">Як росло дерево</button><button id="spysok" type="button" aria-expanded="false" aria-controls="bik">Усі люди</button>
+<div class="shche"><button id="shche" type="button" aria-expanded="false" aria-controls="menu">Ще</button><div id="menu" hidden><button id="khovaty" type="button" role="switch" aria-checked="false">Сховати живих</button><button id="kartynka" type="button">Зберегти картинку</button><button id="fajl" type="button">Зберегти файл для телефона</button></div></div></div></header>
+<main id="stsena"><svg id="st" role="group" aria-label="Дерево віялом: у центрі людина, від якої воно росте, ліворуч рід тата, праворуч рід мами"><g id="klityny"></g><g id="shliuby"></g><g id="tsentr" class="fs" data-n="1" tabindex="0" role="button"></g></svg>
+<div class="masht"><button id="blyzhche" type="button" aria-label="Наблизити">+</button><button id="dali" type="button" aria-label="Віддалити">−</button><button id="use" type="button">Усе</button></div>
+<p id="pusto" hidden>Розкажіть Claude, хто тато й мама, і вони з'являться тут.</p>
+<p id="zvistka" role="status" aria-live="polite"></p></main>
+<aside id="bik" hidden aria-label="Про людину"></aside>
+<footer><ul class="key"><li><i class="sw"></i>названо в документі</li><li><i class="sw x"></i>зі слів родини</li><li><i class="sw y"></i>видно лише з по батькові</li><li id="kshl" hidden><svg viewBox="-24 -14 48 28"><circle cx="-6" r="9"/><circle cx="6" r="9"/></svg>шлюб названо в документі</li></ul><p id="zviazok"></p></footer>
+<script type="application/json" id="dani" nonce="{{NONCE}}">{{DANI}}</script><script nonce="{{NONCE}}">{{JS}}</script></body></html>

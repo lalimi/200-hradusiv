@@ -9,6 +9,7 @@
   python3 sprava.py vyprav ТЕКА P-0004 --rik 1911 --prymitka "у документі 1911, родина каже 1908"
   python3 sprava.py stan ТЕКА
   python3 sprava.py derevo ТЕКА --nazva "Родовід Марка"
+  python3 sprava.py zhyve ТЕКА --nazva "Родовід Марка"          вікно, де дерево росте саме (запускати у фоні)
 
 Під капотом реєстри доказів скіла hlybokyi-poshuk: з ними працюють усі його перевірки, а руками CSV правити не треба.
 Документ, якого ви не бачили на власні очі, а лише чули про нього, це --vyd perekaz."""
@@ -167,7 +168,7 @@ def stan(x):
     for p, sh, z in kinci:
         if p in bach: continue
         bach.add(p); r = S.P[p]; v = roky(r['birth_estimate']); oby = sum(k[0] == p for k in kinci) == 2
-        br = [n for n, ok in (('рік народження', v), ('село', r['places'].strip()), ('віра', r['confession_or_community_as_recorded'].strip() or (v and v[0] >= 1925))) if not ok]
+        br = S.brakuie(p)
         print(f'- {S.pidpys(p)} ({sh or "корінь дерева"}): немає {"обох батьків" if oby else "тата" if z == "тато" else "мами"}. ' + ('Можна шукати книгу: ' + r['places'].split(';')[0].strip() + f', {v[0]}.' if not br else 'Спершу з\'ясувати: ' + ', '.join(br) + '.'))
     uv = list(S.poza)
     for d, b in S.batky.items():
@@ -199,6 +200,12 @@ def derevo(x):
         if r.returncode: sys.exit(r.returncode)
 
 
+def zhyve(x):
+    k = [sys.executable, str(VIIALO / 'zhyve.py'), x.teka, '--korin', x.korin]
+    for v, o in ((x.nazva, '--nazva'), (x.fail, '--fail')): k += [o, v] if v else []
+    sys.exit(subprocess.run(k + (['--bez-zhyvykh'] if x.bez_zhyvykh else []) + (['--bez-vikna'] if x.bez_vikna else [])).returncode)
+
+
 if __name__ == '__main__':
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); q = a.add_subparsers(dest='d', required=True, metavar='дія')
     def K(n, h):
@@ -218,6 +225,7 @@ if __name__ == '__main__':
     for o in ('storinky', 'zapyt', 'pro', 'dokaz', 'chomu', 'dali'): p.add_argument('--' + o)
     p = K('stan', 'що доведено, де обривається, що не сходиться'); p.add_argument('--korin', default='P-0001')
     p = K('derevo', 'намалювати віяло з реєстрів'); p.add_argument('--korin', default='P-0001'); p.add_argument('--nazva'); p.add_argument('--bez-png', action='store_true')
+    p = K('zhyve', 'відкрити живе дерево або зробити з нього один файл'); p.add_argument('--korin', default='P-0001'); p.add_argument('--nazva'); p.add_argument('--fail', help='замість вікна записати файл для телефона'); p.add_argument('--bez-zhyvykh', action='store_true'); p.add_argument('--bez-vikna', action='store_true')
     x = a.parse_args(); x.teka = str(Path(x.teka).expanduser())
     try: globals()[x.d](x)
     except (SourceError, OSError) as e: stop(str(e))
