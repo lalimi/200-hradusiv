@@ -77,13 +77,16 @@ def zi_spravy(teka, korin, nazva, zhyvi, z_foto):
         if not zhyvi: chomu, docs, vlasni = '', [], []   # у назвах і поясненнях можуть бути імена живих
         treba = [t for t in S.brakuie(p) if not (zh and t == 'віра')]; oby = 2 * n in N and 2 * n + 1 in N
         braty = [b for b in S.braty(p) if zhyvi or not khovaty(S, b)]
-        K[n] = {k: v for k, v in {'st': st, 'imia': ' '.join(x for x in (L[n].get('surname', ''), L[n]['given']) if x), 'nar': nar, 'pom': '' if zh else r['death_estimate'].split(';')[0].strip(), 'mistse': m,
-                'vira': '' if zh else r['confession_or_community_as_recorded'].strip(), 'sprava': '' if zh else r['occupation_or_status'].strip(), 'chomu': chomu, 'docs': [dokument(S, a, z_foto) for a in dict.fromkeys(docs)],
-                'inshi': [dokument(S, a, z_foto) for a in vlasni if a not in docs][:6], 'braty': [S.pidpys(b) for b in braty], 'treba': treba,
-                'zapyt': zapyt(S.pidpys(p), bik(n), st, treba, nar, m, oby)}.items() if v}
+        prosto = lambda s: s if zhyvi else re.split(r'[;(,]', s)[0].strip()      # для чужих: лише рік і перше слово суті, без вільного тексту
+        imia = S.pidpys if zhyvi else lambda b: ' '.join(reversed(S.imia(b))).strip()
+        if not zhyvi: nar = rik(nar)
+        K[n] = {k: v for k, v in {'st': st, 'imia': ' '.join(x for x in (L[n].get('surname', ''), L[n]['given']) if x), 'nar': nar, 'pom': '' if zh else r['death_estimate'].split(';')[0].strip() if zhyvi else rik(r['death_estimate']), 'mistse': m,
+                'vira': '' if zh else prosto(r['confession_or_community_as_recorded'].strip()), 'sprava': '' if zh else prosto(r['occupation_or_status'].strip()), 'chomu': chomu, 'docs': [dokument(S, a, z_foto) for a in dict.fromkeys(docs)],
+                'inshi': [dokument(S, a, z_foto) for a in vlasni if a not in docs][:6], 'braty': [imia(b) for b in braty], 'treba': treba,
+                'zapyt': zapyt(imia(p), bik(n), st, treba, nar, m, oby)}.items() if v}
     for n in shl:
         for a, b in ((n, n + 1), (n + 1, n)):
-            if a not in skh and b not in skh: K[a]['shliub'] = S.pidpys(N[b])
+            if a not in skh and b not in skh: K[a]['shliub'] = S.pidpys(N[b]) if zhyvi else ' '.join(reversed(S.imia(N[b]))).strip()
     # рядки про реєстр потрібні Claude, а не людині перед вікном
     if not zhyvi: uv = [f'Приховано людей: {riznykh(N, skh)}.'] if skh else []   # у застереженнях бувають імена живих, яких на дереві немає
     else: uv = [u.replace('розберіться в реєстрі', 'попросіть Claude розібратися') for u in uv if 'спростовано' not in u]
@@ -229,6 +232,7 @@ if __name__ == '__main__':
     if not x.dzherelo: a.error('вкажіть теку справи, derevo.json або --demo')
     x.dzherelo = os.path.expanduser(x.dzherelo)
     if not os.path.exists(x.dzherelo) or os.path.isdir(x.dzherelo) and not os.path.exists(os.path.join(x.dzherelo, REIESTRY[0])): sys.exit(f'Тут немає справи: {x.dzherelo}')
+    if x.bez_zhyvykh and not os.path.isdir(x.dzherelo): sys.exit('--bez-zhyvykh працює лише з текою справи: у derevo.json не записано, хто живий. Або приберіть живих із файла самі.')
     if x.fail:
         try: D = dani(x.dzherelo, x.korin, x.nazva, not x.bez_zhyvykh, False)
         except ValueError as e: sys.exit(str(e))

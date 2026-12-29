@@ -6,7 +6,8 @@ DOVEDENO = {'single-source', 'corroborated', 'strongly-corroborated'}
 # розповідь, чуже дерево, рядок індексу чи упорядкована збірка: ще не документ
 NE_DOK = re.compile(r'(?i)testimon|interview|oral|recollect|memor|family[- ]account|user-tree|розпов|зі слів|спогад|чуже дерево|\bindex|compilation|покажчик')
 NAZVANO = re.compile(r'(?i)(?<!не )(?<!not )(прямо наз|названо|називає|directly name|names (the|both|his|her))')
-NE_NAZVANO = re.compile(r'(?i)(?<!\w)не\s+(?:прямо\s+)?(?:назв|назив|вказ|згад|запис)|not (?:directly )?nam|does not name|not mention')
+NE_NAZVANO = re.compile(r"(?i)(?<!\w)не\s+(?:прямо\s+)?(?:назв|назив)|not (?:directly )?nam|does not (?:directly )?name"
+                        r"|(?=.*(?:батьк(?!ов)|батечк|тат[аоу]|мат[іие]|мам|чолові|дружин|подруж|шлюб|імен|ім['’ʼ]я))(?:.*(?<!\w)не\s+(?:прямо\s+)?(?:вказ|згад|запис|зазнач|міст)|.*(?<!\w)(?:нема|відсутн))")
 ZI_SLIV = re.compile(r'(?i)зі слів|за словами|со слов|according to (the )?family|family says')
 Z_PO_BATKOVI = re.compile(r'(?i)patronymic|по батькові|по-батькові|отчеств')
 SYLA = {'': 0, 'patronymic': 1, 'oral': 2, 'document': 3}
@@ -56,9 +57,10 @@ class Sprava:
         if s not in DOVEDENO: return 'patronymic' if Z_PO_BATKOVI.search(why) else ''
         arts = [self.A[x] for x in re.split(r'[;,\s]+', r['supporting_artifact_ids']) if x in self.A]
         dok = any(a['directness'].strip().lower() == 'direct' and not NE_DOK.search(a['source_type']) for a in arts)
-        if dok and NAZVANO.search(why): return 'document'
+        rechennia = re.split(r'[;,.·(]', why); ne = [bool(NE_NAZVANO.match(x) or NE_NAZVANO.search(x)) for x in rechennia]      # «Названо в документі; дівоче прізвище не вказано» доводить, «документ не прямо називає» ні
+        if dok and any(NAZVANO.search(x) and not n for x, n in zip(rechennia, ne)): return 'document'
         # документ при зв'язку є, але пояснення каже, що він лише узгоджується з розповіддю
-        if ZI_SLIV.search(why) or NE_NAZVANO.search(why): return 'oral'
+        if ZI_SLIV.search(why) or any(ne): return 'oral'
         if Z_PO_BATKOVI.search(why): return 'patronymic'
         return 'document' if dok else 'oral'
 
@@ -115,5 +117,5 @@ class Sprava:
         """Кого не показувати чужим: живі, а також ті, про кого невідомо, якщо їм могло б бути менше 110 років."""
         r = self.P[pid]; st = r['living_status'].strip().lower()
         if st.startswith('deceased'): return False
-        v = re.search(r'\b(?:1[5-9]|20)\d\d\b', r['birth_estimate'] or '')
-        return st == 'living' or not v or int(v[0]) > date.today().year - 110
+        n = r['birth_estimate'] or ''; v = re.findall(r'\b(?:1[5-9]|20)\d\d\b', n)
+        return st == 'living' or not v or bool(re.search(r'(?i)після|пізніше|не раніше|after|>', n)) or int(max(v)) > date.today().year - 110

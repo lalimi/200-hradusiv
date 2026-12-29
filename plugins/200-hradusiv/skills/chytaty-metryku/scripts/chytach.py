@@ -124,7 +124,9 @@ def sira(im):
 def load(src, n, scans):
     from PIL import Image
     if scans:
-        with Image.open(scans[n - 1]) as im: return sira(im)
+        with Image.open(scans[n - 1]) as im:
+            if getattr(im, "n_frames", 1) > 1: raise ValueError(f"у ньому {im.n_frames} сторінок. Збережіть його як PDF або окремими картинками")
+            return sira(im)
     import pymupdf
     page = load.doc[n - 1]
     zoom = min(5000 / max(page.rect.width, page.rect.height), 6)
@@ -175,9 +177,12 @@ def nomery(out, scans):
     Номери спільні для всіх способів читання, бо картинки в них теж спільні. Повертає [(номер, відбиток)] і {номер: назва файла}."""
     nf = out / "skany.json"; bulo = prochytaty(nf); F = bulo or {}
     vid = {f: pidpys(f) for f in scans}; cherha = scans; stany = [] if F else list(out.glob("stan*.json"))
-    zaniati = [rozibraty(c)[0] for s in map(prochytaty, stany) for c in [*s["read"], *s["sent"]]]
+    zaniati = [rozibraty(c)[0] for s in map(prochytaty, stany) for c in [*s["read"], *s["sent"]] if CID.fullmatch(c)]
     if zaniati:      # справа з версії 2.2: старі файли тримають старі номери, новіші стають у кінець
-        koly = max(s.stat().st_mtime for s in stany); stari = [f for f in scans if f.stat().st_mtime <= koly]; cherha = stari + [f for f in scans if f not in stari]
+        zaniati += [int(m[1]) for m in (re.match(r"s(\d+)[lpa]", f.name) for f in (out / "storinky").glob("s*.jpg")) if m]
+        koly = max(s.stat().st_mtime for s in stany); novi = [f for f in scans if f.stat().st_mtime > koly]
+        # новими вважаємо лише стільки файлів, скільки їх справді додалося; скопійована чи перезбережена тека лишає старий порядок
+        stari = [f for f in scans if f not in novi] if len(novi) <= len(scans) - max(zaniati) else scans; cherha = stari + [f for f in scans if f not in stari]
         zaniati = [n for n in zaniati if n > len(stari)]
         for n, f in enumerate(stari, 1): F.setdefault(vid[f], [n, f.name])
     dali = max([0, *zaniati, *(n for n, _ in F.values())])
@@ -203,6 +208,7 @@ def tasks(out, parts, state, region, times):
 def answers(out, state):
     """Забирає відповіді помічників; зіпсовані лишає в черзі."""
     for f in sorted((out / "vidpovidi").glob("s*.json")):
+        if not CID.fullmatch(f.stem): continue      # копія на зразок «s0001a1 (1).json»
         try:
             d = json.loads(f.read_text("utf-8-sig"))
             tak = lambda v: v is True or str(v).strip().lower() in ("true", "1", "yes")
@@ -240,6 +246,7 @@ def send(cl, parts, state):
     flush()
 
 def collect(cl, state, wait):
+    def zniaty(cid): state["sent"] = [c for c in state["sent"] if c != cid]
     for bid in state["batches"]:
         if bid in state["done"]: continue
         while True:
@@ -247,9 +254,9 @@ def collect(cl, state, wait):
             if b.processing_status == "ended": break
             print(f"Читає… лишилося {b.request_counts.processing}. Можна закрити й запустити пізніше тією ж командою.")
             time.sleep(wait)
-        for r in cl.messages.batches.results(bid):
+        for r in list(cl.messages.batches.results(bid)):      # спершу весь пакет, потім зміни: обрив зв'язку не призведе до другої оплати
             if r.result.type != "succeeded":      # за такі не платять, можна надіслати ще раз
-                state["failed"][r.custom_id] = r.result.type; state["sent"].remove(r.custom_id); continue
+                state["failed"][r.custom_id] = r.result.type; zniaty(r.custom_id); continue
             m = r.result.message
             state["usage"][0] += m.usage.input_tokens; state["usage"][1] += m.usage.output_tokens
             text = next((x.text for x in reversed(m.content) if x.type == "text"), "")
@@ -257,15 +264,16 @@ def collect(cl, state, wait):
                 if m.stop_reason != "end_turn": raise ValueError(m.stop_reason)
                 state["read"][r.custom_id] = json.loads(text); state["failed"].pop(r.custom_id, None)
             except ValueError as e:
-                state["failed"][r.custom_id] = str(e); state["sent"].remove(r.custom_id)
+                state["failed"][r.custom_id] = str(e); zniaty(r.custom_id)
         state["done"].append(bid); state["save"]()
 
 
 # ---------- звіт ----------
+CID = re.compile(r"s(\d+)([lpa])(\d*)(?:\.(\d+))?")
 SIDE = {"l": "ліва половина", "p": "права половина", "a": ""}
 def rozibraty(cid):
     """s0012l3.2 -> (12, "l", 3, 2): сторінка, половина, смуга (0, якщо не різали), котре читання."""
-    m = re.fullmatch(r"s(\d+)([lpa])(\d*)(?:\.(\d+))?", cid)
+    m = CID.fullmatch(cid)
     return int(m[1]), m[2], int(m[3] or 0), int(m[4] or 1)
 
 def where(cid):
@@ -273,7 +281,8 @@ def where(cid):
 
 def imena_skhozhi(a, b):
     """Те саме ім'я в іншому читанні. Без імені не вгадуємо: краще зайва картка, ніж загублена родина."""
-    return bool(a.strip() and b.strip()) and similar(a.replace(" ", ""), b.replace(" ", "")) >= .75
+    A, B = a.split(), b.split()
+    return bool(A and B) and similar(A[0], B[0]) >= .85 and similar("".join(A), "".join(B)) >= .75      # Степанъ і Степанида це двоє людей
 
 def kartky(rows):
     """Збіги, зібрані в картки: одна картка на одне зображення, у ній усі люди зі схожим прізвищем.
@@ -286,9 +295,9 @@ def kartky(rows):
         # те саме зображення, інше читання: той самий запис
         z = next((z for z in L if chyt not in z["chyt"] and imena_skhozhi(z["r"][2], r[2])), None)
         if z:
-            z["chyt"].add(chyt); z["inshi"].add(r[1])
+            z["chyt"].add(chyt); z["inshi"].add(r[1:3])
             if r[6] > z["r"][6]: z["r"] = r
-        else: L.append({"r": r, "chyt": {chyt}, "inshi": {r[1]}, "shche": []})
+        else: L.append({"r": r, "chyt": {chyt}, "inshi": {r[1:3]}, "shche": []})
     for (n, s, k, t) in sorted(K):      # запис на межі видно в обох сусідніх смугах
         nyz = K.get((n, s, k + 1, t))
         if not k or not nyz: continue
@@ -321,7 +330,7 @@ def report(out, book, targets, state, limit, names, zli=()):
         cid = L[0]["r"][0].split(".")[0]; img = f"storinky/{cid}.jpg"
         cards += f'<section><h2>{e(L[0]["r"][1])} <small>схоже на {e(L[0]["r"][5])}, {round(L[0]["r"][6]*100)}%{f", записів тут: {len(L)}" if len(L) > 1 else ""}</small></h2><p>{e(page(cid))}</p><ul>'
         for z in L:
-            r = z["r"]; other = sorted(z["inshi"] - {r[1]})
+            r = z["r"]; other = sorted({" ".join(x if fold(x[1].replace(" ", "")) != fold(r[2].replace(" ", "")) else x[:1]).strip() for x in z["inshi"]} - {r[1]})
             cards += (f'<li>{" · ".join(e(v) for v in (r[1], r[2], r[3]) if v)}{"" if r[4] else " · читання непевне"}{" · ще прочитано як " + e(", ".join(other)) if other else ""}'
                       + "".join(f' · <a href="storinky/{c}.jpg">схожий запис є ще тут: {e(where(c))}</a>' for c in z["shche"]) + "</li>")
         cards += f'</ul><a href="{img}"><img loading="lazy" src="{img}" alt=""></a></section>'
@@ -376,6 +385,7 @@ def main():
     img = out / "storinky"; img.mkdir(parents=True, exist_ok=True)
     sf = out / ("stan-pidpyska.json" if o.pidpyska else "stan.json" if o.model == MODEL else f"stan-{re.sub('[^A-Za-z0-9.-]', '-', o.model)}.json")
     state = prochytaty(sf) or {"batches": [], "sent": [], "done": [], "read": {}, "failed": {}, "usage": [0, 0]}
+    for k in ("read", "failed"): state[k] = {c: v for c, v in state[k].items() if CID.fullmatch(c)}
     ob = pages_arg(o.storinky, total)
     if pdf: state["knyha"] = vid; pages = [(n, n, vid) for n in ob]; names = {}
     else:
@@ -407,7 +417,7 @@ def main():
         try: send(cl, parts, state); collect(cl, state, o.pauza)
         except KeyboardInterrupt: sys.exit("Зупинено. Надіслане не пропаде: запустіть ту саму команду пізніше.")
         except Exception as e:
-            state["save"](); sys.exit(f"Claude API не прийняв запит: {type(e).__name__}: {e}\nПеревірте ключ ANTHROPIC_API_KEY, гроші на рахунку й назву моделі. Уже надіслане не пропаде: запустіть ту саму команду ще раз.")
+            sys.exit(f"Claude API не прийняв запит: {type(e).__name__}: {e}\nПеревірте ключ ANTHROPIC_API_KEY, гроші на рахунку й назву моделі. Уже надіслане не пропаде: запустіть ту саму команду ще раз.")
     report(out, base, o.prizvyshcha, state, o.skhozhist, names, zli)
 
 if __name__ == "__main__":

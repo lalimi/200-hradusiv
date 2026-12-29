@@ -74,6 +74,11 @@ def skhema(S, korin):
 def skhovaty(S, N, L):
     """Прибирає з клітинок живих і тих, хто може бути живий, разом з іменами, видними з їхнього по батькові. Повертає сховані номери."""
     skh = {n for n, p in N.items() if S.khovaty(p)}; skh |= {n for n in L if n not in N and n // 2 in skh}
+    for n, p in N.items():      # у вільному тексті поруч із роком бувають імена живих
+        if n in L and n not in skh:
+            r = S.P[p]; a, b = (re.search(r'\b(?:1[5-9]|20)\d\d\b', r[k]) for k in ('birth_estimate', 'death_estimate')); L[n].pop('notes', None)
+            nt = [t for t in (f'нар. {a[0]}' if a else '', f'пом. {b[0]}' if b else '') if t]
+            if nt: L[n]['notes'] = nt
     for n in skh: L[n] = {'given': 'Я' if n == 1 else 'приховано', **({'evidence': L[n]['evidence']} if n > 1 else {})}
     return skh
 

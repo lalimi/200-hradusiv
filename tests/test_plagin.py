@@ -72,6 +72,22 @@ def test_druha_rozpovid_ne_dovodyt(teka):
     assert 'доведено документом' in run(SPRAVA, 'zviazok', teka, 'P-0002', 'batko', 'P-0001', '--dokaz', 'A-0003')      # новий документ доводить
 
 
+def test_rozpovid_pislia_zdohadu(teka):
+    """Документ лише супроводжував здогад. Розповідь робить зв'язок відомим зі слів, а не доведеним."""
+    run(SPRAVA, 'zviazok', teka, 'P-0002', 'batko', 'P-0001', '--dokaz', 'A-0001', '--zdohad')
+    assert ': зі слів' in run(SPRAVA, 'zviazok', teka, 'P-0002', 'batko', 'P-0001', '--dokaz', 'A-0002')
+
+
+def test_pomylku_mozhna_vypravyty(teka):
+    run(SPRAVA, 'zviazok', teka, 'P-0001', 'batko', 'P-0002', '--dokaz', 'A-0001'); run(SPRAVA, 'zviazok', teka, 'P-0002', 'batko', 'P-0001', '--dokaz', 'A-0001', kod=1)
+    run(SPRAVA, 'zviazok', teka, 'P-0001', 'batko', 'P-0002', '--zdohad'); run(SPRAVA, 'zviazok', teka, 'P-0002', 'batko', 'P-0001', '--dokaz', 'A-0001')
+
+
+@pytest.mark.parametrize('chomu,dz', [('документ не прямо називає батька', 'зі слів'), ('у свідоцтві батька не зазначено', 'зі слів'), ('у документі батька немає, лише збіг віку', 'зі слів'),
+    ('Названо в документі; дівоче прізвище матері не вказано', 'доведено документом'), ('Прямо названо в документі', 'доведено документом'), ('метрика 1911, вік не вказано', 'доведено документом')])
+def test_poiasnennia(teka, chomu, dz): assert f': {dz}' in run(SPRAVA, 'zviazok', teka, 'P-0002', 'batko', 'P-0001', '--dokaz', 'A-0001', '--chomu', chomu)
+
+
 def test_dokument_shcho_ne_nazyvaie(teka):
     assert ': зі слів' in run(SPRAVA, 'zviazok', teka, 'P-0003', 'maty', 'P-0001', '--dokaz', 'A-0001', '--chomu', 'документ матір не називає, лише збіг віку')
 
@@ -130,6 +146,23 @@ def test_bez_zhyvykh_ne_nazyvaie_zhyvykh(teka):
         s = x.read_text('utf-8'); assert 'Живенко' not in s and 'Нестор' not in s and 'Небувала' in s, x
 
 
+def test_vilnyi_tekst_ne_vydaie_zhyvykh(teka):
+    """Ім'я живого в полі року, смерті чи підпису людини, а рік «після 1910» ще не означає, що людина померла."""
+    run(SPRAVA, 'vyprav', teka, 'P-0001', '--pomer', '2020')
+    run(SPRAVA, 'vyprav', teka, 'P-0003', '--imia', 'Небувала Ірина (мама Живенка Остапа)', '--rik', '1940 зі слів Живенко Уляни', '--pomer', '2001 (сказала Живенко Уляна)', '--mistse', 'Небилівка (хата Живенків)', '--zaniattia', 'швачка, вчила Живенко')
+    run(SPRAVA, 'liudyna', teka, 'Живенко Остап', '--rik', 'після 1910'); run(SPRAVA, 'zviazok', teka, 'P-0003', 'maty', 'P-0001', '--dokaz', 'A-0001'); run(SPRAVA, 'zviazok', teka, 'P-0005', 'batko', 'P-0003', '--dokaz', 'A-0001')
+    run(VIIALO / 'zhyve.py', teka, '--fail', teka / 'd.html', '--bez-zhyvykh'); run(SPRAVA, 'derevo', teka, '--bez-zhyvykh', '--bez-png'); run(VIIALO / 'gedcom_spravy.py', teka, '--bez-zhyvykh')
+    for x in ('d.html', 'derevo-bez-zhyvykh.html', 'derevo-bez-zhyvykh.ged'): s = (teka / x).read_text('utf-8'); assert 'Живенк' not in s and 'Небувала' in s, x
+    run(VIIALO / 'zhyve.py', teka / 'derevo.json' if (teka / 'derevo.json').exists() else S / 'derevo-viialom/examples/vyhadana-rodyna.json', '--fail', teka / 'j.html', '--bez-zhyvykh', kod=1)
+
+
+def test_zdohad_ne_potrapliaie_v_gedcom_bez_prymitok(teka):
+    for p in ('P-0001', 'P-0002'): run(SPRAVA, 'vyprav', teka, p, '--pomer', '2020')
+    run(SPRAVA, 'zviazok', teka, 'P-0002', 'batko', 'P-0001', '--zdohad'); run(VIIALO / 'gedcom_spravy.py', teka, '--bez-zhyvykh')
+    assert 'NAME Олег ' not in (teka / 'derevo-bez-zhyvykh.ged').read_text('utf-8')
+    run(VIIALO / 'gedcom_spravy.py', teka); assert 'ГІПОТЕЗА' in (teka / 'derevo.ged').read_text('utf-8')
+
+
 # ---------- GEDCOM ----------
 def test_daty_gedcom(teka):
     for i, (d, g) in enumerate({'1911-00-00': '1911', '45.13.1911': '1911', '1911-05': 'MAY 1911', 'близько 1911 р.': 'ABT 1911', '1911 або 1912': 'BET 1911 AND 1912', '05.03.1911': '5 MAR 1911', 'до 1911': 'BEF 1911', '1911-03-05': '5 MAR 1911'}.items()):
@@ -148,6 +181,17 @@ def test_hlybokyi_rozumie_batka_i_matir(teka):
     run(HLYB / 'kinship_charts.py', '--case-dir', teka, '--root', 'P-0001'); v = (teka / 'charts/fan.svg').read_text('utf-8')
     assert 'Олег' in v and 'Ірина' in v and 'одне джерело' in v
     run(VIIALO / 'gedcom_spravy.py', teka); run(HLYB / 'check_gedcom.py', teka / 'derevo.ged', '--case-dir', teka)
+
+
+def test_prodovzhennia_riadka_na_svoiemu_rivni(teka):
+    run(SPRAVA, 'vyprav', teka, 'P-0001', '--prymitka', 'дуже довга примітка ' * 40); run(VIIALO / 'gedcom_spravy.py', teka)
+    for a, b in zip(*(lambda L: (L, L[1:]))((teka / 'derevo.ged').read_text('utf-8').split('\n'))):
+        if ' CONC ' in b: assert b[0] == (a[0] if a[2:6] in ('CONT', 'CONC') else str(int(a[0]) + 1)), a
+
+
+def test_dva_kandydaty_ne_pidmina_mamy(teka):
+    run(SPRAVA, 'zviazok', teka, 'P-0002', 'batko', 'P-0001', '--dokaz', 'A-0001'); run(SPRAVA, 'zviazok', teka, 'P-0004', 'batko', 'P-0001', '--zdohad'); run(VIIALO / 'gedcom_spravy.py', teka)
+    g = (teka / 'derevo.ged').read_text('utf-8'); assert 'WIFE' not in g and 'інший кандидат: Вигаданський Матвій' in g.replace('\n', ' ')
 
 
 # ---------- прізвища ----------
@@ -188,6 +232,50 @@ def test_tezky_v_susidnikh_smuhakh_ne_znykaiut(skany):
     o = skany.parent / 'skany-chytach'; chytaty(skany, '--pidpyska'); inshi = [('Вигадько', 'Яковъ')] * 3
     vidpovid(o, 's0001a1', ('Петренко', 'Иванъ'), *inshi); vidpovid(o, 's0001a2', *inshi, ('Петренко', 'Иванъ'))
     assert 'Збігів: 2;' in chytaty(skany, '--pidpyska')
+
+
+def test_skhozhi_imena_dvi_liudyny(skany):
+    o = skany.parent / 'skany-chytach-shvydko'; chytaty(skany, '--pidpyska', '--shvydko')
+    vidpovid(o, 's0001a1', ('Петренко', 'Степанъ'), ('Петренко', 'Марія Иванова')); vidpovid(o, 's0001a1.2', ('Петренко', 'Степанида'), ('Петренко', 'Дарья Иванова'))
+    chytaty(skany, '--pidpyska', '--shvydko'); z = zvit(o); assert all(i in z for i in ('Степанъ', 'Степанида', 'Марія', 'Дарья'))
+
+
+def test_zaiva_kopiia_vidpovidi(skany):
+    o = skany.parent / 'skany-chytach'; chytaty(skany, '--pidpyska'); vidpovid(o, 's0001a1', ('Петренко', 'Иванъ')); vidpovid(o, 's0001a1 (1)', ('Петренко', 'Иванъ'))
+    assert 'Збігів: 1;' in chytaty(skany, '--pidpyska')
+
+
+def test_bahatostorinkovyi_tiff(tmp_path):
+    Image.new('L', (300, 400), 'white').save(tmp_path / 'k.tif', save_all=True, append_images=[Image.new('L', (300, 400))] * 2); assert '3 сторінок' in chytaty(tmp_path / 'k.tif')
+
+
+@pytest.mark.parametrize('novishi', [('01.png',), ('01.png', '02.png', '03.png')])
+def test_perezberezhena_teka_22(tmp_path, novishi):
+    """Скани повернули чи скопіювали після читання у 2.2: нових немає, порядок той самий."""
+    t = tmp_path / 'k'; t.mkdir(); o = tmp_path / 'k-chytach'; o.mkdir()
+    for n in ('01.png', '02.png', '03.png'): skan(t / n, t=n); os.utime(t / n, (time.time() + (99 if n in novishi else -99),) * 2)
+    (o / 'stan-pidpyska.json').write_text(json.dumps({'batches': [], 'sent': [], 'done': [], 'failed': {}, 'usage': [0, 0], 'read': {f's000{i}a1': {'legible': True, 'people': [{'surname': 'Петренко', 'name': n, 'role': '', 'sure': True}]} for i, n in enumerate(('Перший', 'Другий', 'Третій'), 1)}}), 'utf-8')
+    s = chytaty(t, '--pidpyska'); assert all(re.search(rf'{f}, смуга 1 згори: Петренко {n}', s) for f, n in (('01.png', 'Перший'), ('02.png', 'Другий'), ('03.png', 'Третій')))
+
+
+def test_obryv_ne_platyt_dvichi(skany, monkeypatch):
+    """Перша картинка з помилкою, потім зв'язок обірвався посеред відповідей. Повторно йде лише та, за яку не платили."""
+    from types import SimpleNamespace as N
+    for i in (3, 4): skan(skany / f'0{i}.jpg', t=str(i))
+    P, obryv = [], [True]
+    class B:
+        def create(self, requests): P.append([r['custom_id'] for r in requests]); return N(id=f'b{len(P)}')
+        def retrieve(self, i): return N(processing_status='ended', request_counts=N(processing=0))
+        def results(self, i):
+            for k, c in enumerate(P[int(i[1:]) - 1]):
+                if i == 'b1' and k == 0: yield N(custom_id=c, result=N(type='errored')); continue
+                if obryv[0]: obryv[0] = False; raise ConnectionError('обрив')
+                yield N(custom_id=c, result=N(type='succeeded', message=N(usage=N(input_tokens=1, output_tokens=1), stop_reason='end_turn', content=[N(type='text', text='{"legible": true, "people": []}')])))
+    monkeypatch.setattr(chytach, 'client', lambda: N(messages=N(batches=B())))
+    def raz(*a): monkeypatch.setattr(sys, 'argv', ['chytach.py', str(skany), '--prizvyshcha', 'Петренко', '--tak', *a]); chytach.main()
+    with pytest.raises(SystemExit): raz()
+    raz('--storinky', '2-3'); raz(); raz()
+    assert [len(p) for p in P] == [3, 1] and P[1] == P[0][:1]
 
 
 def test_druhe_chytannia_ne_dubliuie(skany):
@@ -307,6 +395,20 @@ def test_perevirka_docx_fajl_i_khybnyi_shliakh(tmp_path):
     assert 'слово «Небувала»' in run(PEREV, f, '--slova', sl, kod=1)
     assert 'Немає' in run(PEREV, tmp_path / 'nemaie', '--slova', sl, kod=1)
     (tmp_path / 'b').mkdir(); (tmp_path / 'b/baza.db').write_bytes(b'SQLite\0\0Nebuvala'); assert 'Не прочитано' in run(PEREV, tmp_path / 'b', '--slova', sl)
+
+
+@pytest.mark.parametrize('slovo,tekst', [('Чорний', 'Чорного'), ('Білий', 'Білому'), ('Лісовий', 'Лісового'), ('Швець', 'Шевця'), ('Заєць', 'Зайця'), ('Соловей', "Солов'я"), ('Орел', 'Орла'), ("Лук'янчук", 'Лук&#x27;янчука'), ('Іван', '"\\u0406\\u0432\\u0430\\u043d"')])
+def test_perevirka_vidminky(tmp_path, slovo, tekst):
+    (tmp_path / 's.txt').write_text(slovo, 'utf-8'); (tmp_path / 'a.html').write_text(f'пишу про {tekst} тут', 'utf-8'); run(PEREV, tmp_path / 'a.html', '--slova', tmp_path / 's.txt', kod=1)
+
+
+def test_perevirka_docx_tabuliatsiia_foto_rtf_git(tmp_path):
+    import docx
+    sl = tmp_path / 's.txt'; sl.write_text('Небувала', 'utf-8'); skan(tmp_path / 'i.jpg'); t = tmp_path / 'd'; t.mkdir()
+    d = docx.Document(); d.add_paragraph('Мати\tНебувала'); d.add_picture(str(tmp_path / 'i.jpg')); d.save(t / 'a.docx')
+    s = run(PEREV, t, '--slova', sl, kod=1); assert 'знахідок: 1' in s and 'media/image' in s
+    (tmp_path / 'r').mkdir(); (tmp_path / 'r/a.rtf').write_bytes(b"{\\rtf1\\ansicpg1251 " + ''.join(f"\\'{b:02x}" for b in 'Небувала'.encode('cp1251')).encode() + b'\\par}'); assert 'знахідок: 1' in run(PEREV, tmp_path / 'r', '--slova', sl, kod=1)
+    assert 'не перевірено' in run(PEREV, tmp_path / 'r', '--slova', sl, '--istoriia', kod=1, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(tmp_path)})
 
 
 # ---------- решта ----------

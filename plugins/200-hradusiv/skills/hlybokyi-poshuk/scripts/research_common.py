@@ -247,6 +247,31 @@ def register_lock(case):
     return state_lock(Path(case) / REGISTER_LOCK, wait=20, stale=300)
 
 
+def drop_stale_lock(path, stale):
+    """Remove a lock left by a dead process. One cleaner at a time, or two could delete a fresh lock."""
+    guard = path.with_name(path.name + ".cleanup")
+    try:
+        if time.time() - path.stat().st_mtime <= stale:
+            return False
+        os.close(os.open(guard, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+    except OSError:
+        try:
+            if time.time() - guard.stat().st_mtime > stale:
+                guard.unlink()
+        except OSError:
+            pass
+        return False
+    try:
+        if time.time() - path.stat().st_mtime <= stale:
+            return False
+        path.unlink()
+        return True
+    except OSError:
+        return False
+    finally:
+        guard.unlink(missing_ok=True)
+
+
 @contextmanager
 def state_lock(path, wait=0, stale=None):
     """Exclude concurrent writers: wait for them, and drop a lock older than `stale` seconds."""
@@ -260,12 +285,8 @@ def state_lock(path, wait=0, stale=None):
         except (FileExistsError, PermissionError) as exc:  # Windows: a lock being deleted denies access
             if isinstance(exc, PermissionError) and not path.exists() and time.monotonic() >= deadline:
                 raise
-            try:
-                if stale and time.time() - path.stat().st_mtime > stale:
-                    path.unlink()
-                    continue
-            except OSError:
-                pass
+            if stale and drop_stale_lock(path, stale):
+                continue
             if time.monotonic() >= deadline:
                 raise SourceError(f"Зараз сюди пише інша дія: {path}. Повторіть за хвилину; якщо не допоможе, "
                                   "переконайтеся, що нічого не працює, і видаліть цей файл.") from exc

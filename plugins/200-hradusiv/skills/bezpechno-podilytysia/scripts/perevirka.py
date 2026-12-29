@@ -34,12 +34,16 @@ def vzirets(w):
         if w.endswith(k): return re.escape(w[:-2 if k.endswith('ий') else -1])
     m = re.fullmatch(r'(.{2,})([гкх])а', w)
     if m: return re.escape(m[1]) + {'г': '[гз]', 'к': '[кц]', 'х': '[хс]'}[m[2]]      # Ольга, Ользі
-    if w == 'лев': return 'л[еь]в'
+    osoblyvi = {'лев': 'л[еь]в', 'швець': 'ш(?:вец|евц)', 'жнець': 'ж(?:нец|енц)'}
+    for k, v in osoblyvi.items():
+        if w.endswith(k) and (k != 'лев' or w == k): return re.escape(w[:-len(k)]) + v
+    if w.endswith('єць'): return re.escape(w[:-3]) + '[єй]ц'      # Заєць, Зайця
+    if len(w) > 4 and w.endswith(('ий', 'ій', 'ей')): return re.escape(w[:-2])      # Чорний, Чорного; Соловей, Солов'я
     if len(w) > 2 and w[-1] in 'аеиіїйоуюяь': w = w[:-1]
     m = re.fullmatch('(.+)ець?', w)
     if m: return re.escape(m[1]) + '(?:ец|ц)'      # Кравець, Кравця
     m = re.fullmatch(rf'(.*[{PRYH}])([оеє])([кнл])', w)
-    if m and len(w) > 4: return re.escape(m[1]) + f'{m[2]}?' + m[3]      # Горобок, Горобка
+    if m and len(w) > 3: return re.escape(m[1]) + f'{m[2]}?' + m[3]      # Горобок, Горобка
     m = re.fullmatch(rf"(.+)([ії])([{PRYH}]{{1,2}})", w)
     if m and len(w) > 3: return re.escape(m[1]) + ('[іоеє]' if m[2] == 'і' else '[їоеє]') + re.escape(m[3])      # Прокіп, Прокопа; Яків, Якова
     return re.escape(w)
@@ -59,6 +63,7 @@ def gps(f):
 
 def shukaty(tekst, slova):
     for i, l in enumerate(tekst.split('\n'), 1):
+        l = re.sub(r'\\u([0-9a-fA-F]{4})', lambda m: chr(int(m[1], 16)), html.unescape(l))      # &#x27; у сторінках, \\u0456 у JSON
         n = rivno(l).lower()
         for w, r in slova:
             if r.search(n): yield i, f'слово «{w}»'
@@ -70,6 +75,10 @@ def rozkoduvaty(d):
     """Текст файла або None, якщо це не текст. Блокнот і Excel на Windows пишуть ще в UTF-16 і cp1251."""
     if d[:2] in (b'\xff\xfe', b'\xfe\xff'): return d.decode('utf-16', 'replace')
     if b'\0' in d[:4096]: return None
+    if d[:5] == b'{\\rtf':
+        t = re.sub(r"\\'([0-9a-fA-F]{2})", lambda m: bytes([int(m[1], 16)]).decode('cp1251', 'replace'), d.decode('cp1251', 'replace'))
+        t = re.sub(r"\\u(-?\d+) ?\??", lambda m: chr(int(m[1]) % 65536), t)
+        return re.sub(r'\\[a-z]+-?\d* ?|[{}]', '', re.sub(r'\\(?:par|line|tab|cell)\b ?', '\n', t))
     try: return d.decode('utf-8-sig')
     except UnicodeDecodeError: return d.decode('cp1251', 'replace')
 
@@ -81,10 +90,11 @@ def teksty(nazva, d, hlyb=0):
     try:
         with zipfile.ZipFile(io.BytesIO(d)) as z:
             for i in z.infolist():
+                if ofis and i.filename.lower().endswith(MEDIA + ('.emf', '.wmf', '.gif', '.bin')): out.append((f'{nazva} → {i.filename}', None)); continue
                 if i.is_dir() or (ofis and not i.filename.endswith('.xml')): continue
                 if i.file_size > 50_000_000 or hlyb > 1: out.append((f'{nazva} → {i.filename}', None)); continue
                 v = z.read(i)
-                if ofis: out.append((nazva, html.unescape(re.sub(r'<[^>]+>', '', re.sub(r'</(?:w:p|a:p|text:p|si|row|c)>', '\n', v.decode('utf-8', 'replace'))))))
+                if ofis: out.append((nazva, html.unescape(re.sub(r'<[^>]+>', '', re.sub(r'</(?:w:p|a:p|text:p|text:h|si|row|c)>|<(?:w:tab|w:br|w:cr|a:br|text:tab|text:line-break|text:s)\b[^>]*>', '\n', v.decode('utf-8', 'replace'))))))
                 elif i.filename.lower().endswith(MEDIA): out.append((f'{nazva} → {i.filename}', None))
                 else: out += teksty(f'{nazva} → {i.filename}', v, hlyb + 1)
     except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError): return [(nazva, None)]      # пошкоджений або з паролем
@@ -125,7 +135,10 @@ if __name__ == '__main__':
                 tekstiv += nz not in bachyly; bachyly.add(nz)
                 for i, w in shukaty(re.sub(r'base64,[A-Za-z0-9+/=]+', 'base64,…', t), slova): print(f'{nz}:{i}: {w}'); zn += 1
     if x.istoriia:
-        g = subprocess.run(['git', '-C', x.teka, 'log', '-p', '--all', '--format=коміт %h%n%an <%ae>%n%B'], capture_output=True).stdout.decode('utf-8', 'replace')
+        try: g = subprocess.run(['git', '-C', x.teka, 'log', '-p', '--all', '--format=коміт %h%n%an <%ae>%n%B'], capture_output=True); pom = g.returncode and g.stderr.decode('utf-8', 'replace').strip()
+        except OSError as e: pom = str(e)
+        if pom: sys.exit(f'Історію git не перевірено: {pom}')
+        g = g.stdout.decode('utf-8', 'replace')
         kom = '?'; bachyly = set()
         for l in g.split('\n'):
             m = re.match(r'коміт (\w+)$', l); kom = m[1] if m else kom

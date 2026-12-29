@@ -33,6 +33,7 @@ VYDY = {'metryka': ('parish-register-entry', 'direct', 1), 'racs': ('civil-regis
 ZV = {'batko': 'father-of', 'maty': 'mother-of', 'podruzhzhia': 'spouse-of'}
 ZVU = {'batko': 'тато', 'maty': 'мама', 'podruzhzhia': 'подружжя'}
 POLIA = {'preferred_label': 'ім\'я', 'birth_estimate': 'народження', 'death_estimate': 'смерть', 'places': 'місця', 'confession_or_community_as_recorded': 'віра', 'occupation_or_status': 'заняття', 'names_as_written': 'як написано'}
+NEPEVNI = ('contradicted', 'hypothesis', 'unresolved')      # на дерево не потрапляють, тож і виправленню не заважають
 REZU = {'znaideno': 'знайдено', 'nema': 'не знайдено', 'chastkovo': 'частково', 'zablokovano': 'не пустило'}
 ZHYVA = {'tak': 'living', 'ni': 'deceased', 'nevidomo': 'unknown'}
 REZ = {'znaideno': 'found', 'nema': 'not-found', 'chastkovo': 'partial', 'zablokovano': 'blocked'}
@@ -130,19 +131,19 @@ def zviazok(x):
         P, A, Z = Reiestr(x.teka, 'liudy'), Reiestr(x.teka, 'dokumenty'), Reiestr(x.teka, 'zviazky'); ye(P, [x.a, x.b], 'людини'); ye(A, dk, 'документа')
         nyni = next((r for r in Z.r if r['relationship_type'] == t and ((r['person_a_id'], r['person_b_id']) == (x.a, x.b) or (t == 'spouse-of' and (r['person_b_id'], r['person_a_id']) == (x.a, x.b)))), None)
         if t != 'spouse-of' and not x.zdohad:
-            in_ = [r for r in Z.r if r is not nyni and r['relationship_type'] == t and r['person_b_id'] == x.b and r['status'] not in ('contradicted', 'hypothesis', 'unresolved')]
+            in_ = [r for r in Z.r if r is not nyni and r['relationship_type'] == t and r['person_b_id'] == x.b and r['status'] not in NEPEVNI]
             if in_: stop(f'у {x.b} уже є {ZVU[x.khto]}: {in_[0]["person_a_id"]}. Спершу з\'ясуйте, хто з двох; нового можна додати як --zdohad. Якщо попередній був помилкою, повторіть його зв\'язок із --zdohad, він зникне з дерева')
         if t != 'spouse-of':
             D = {}      # чи не вийде, що людина доводиться предком самій собі
             for r in Z.r:
-                if r['relationship_type'] in ('father-of', 'mother-of', 'parent-of') and r['status'] != 'contradicted': D.setdefault(r['person_a_id'], set()).add(r['person_b_id'])
+                if r['relationship_type'] in ('father-of', 'mother-of', 'parent-of') and r['status'] not in NEPEVNI: D.setdefault(r['person_a_id'], set()).add(r['person_b_id'])
             cherha, bulo = [x.b], set()
             while cherha:
                 p = cherha.pop()
                 if p in bulo: continue
                 bulo.add(p); cherha += D.get(p, ())
             if x.a in bulo: stop(f'виходить коло: {x.a} уже записано серед нащадків {x.b}. Перевірте, хто кому тато чи мама, і чи не сплутано тезок')
-            if any(r['person_a_id'] == x.a and r['person_b_id'] == x.b and r['relationship_type'] in ('father-of', 'mother-of') and r['relationship_type'] != t and r['status'] != 'contradicted' for r in Z.r): stop(f'{x.a} уже записано другим із батьків для {x.b}')
+            if any(r['person_a_id'] == x.a and r['person_b_id'] == x.b and r['relationship_type'] in ('father-of', 'mother-of') and r['relationship_type'] != t and r['status'] not in NEPEVNI for r in Z.r): stop(f'{x.a} уже записано другим із батьків для {x.b}')
         bulo_st = nyni['status'].strip() if nyni else ''
         if bulo_st == 'contradicted' and not x.chomu: stop('цей зв\'язок позначено спростованим. Поясніть у --chomu, що змінилося')
         us = list(dict.fromkeys((spysok(nyni['supporting_artifact_ids']) if nyni else []) + dk))
@@ -157,7 +158,7 @@ def zviazok(x):
         # старе пояснення лишається, доки новий документ сам не назве батьків: ще одна розповідь не робить зв'язок доведеним
         novi_dok = [a for a in dk if A.znaity(a)['directness'] == 'direct' and a not in spysok(nyni['supporting_artifact_ids'] if nyni else '')]
         stare = nyni['rationale'].strip() if nyni and bulo_st not in ('hypothesis', 'unresolved', 'contradicted') else ''
-        poi = x.chomu or ('Збіг, ще не доведено' if x.zdohad else '') or (stare if stare and (not novi_dok or NAZVANO.search(stare)) else '') or ('Видно з по батькові' if x.po_batkovi else 'Названо в документі' if dok else 'Зі слів родини')
+        poi = x.chomu or ('Збіг, ще не доведено' if x.zdohad else '') or (stare if stare and (not novi_dok or NAZVANO.search(stare) or bulo_st in ('corroborated', 'strongly-corroborated')) else '') or ('Видно з по батькові' if x.po_batkovi else 'Названо в документі' if any(A.znaity(a)['directness'] == 'direct' for a in dk) else 'Зі слів родини')
         d = dict(person_a_id=x.a, relationship_type=t, person_b_id=x.b, supporting_artifact_ids=';'.join(us), independence_groups=';'.join(hr), status=st, confidence='low' if st in ('hypothesis', 'unresolved') else 'high' if len(dok) > 1 else 'moderate', rationale=poi)
         if nyni: nyni.update({**d, 'person_a_id': nyni['person_a_id'], 'person_b_id': nyni['person_b_id']}); i = nyni['relationship_id']
         else: i = Z.dodaty(**d)

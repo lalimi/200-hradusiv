@@ -24,7 +24,7 @@ head, sex, name = SP.pidpys, SP.stat, SP.imia
 def year(pid):
     m = re.search(r'(1[5-9]\d\d|20\d\d)', P[pid].get('birth_estimate', '') or '')
     return int(m[1]) if m else 9999
-ok = lambda st, dok: dok == 'document' or not _x.lyshe_dovedene
+ok = lambda st, dok: dok == 'document' or not _x.lyshe_dovedene and (dok or not BZ)      # без приміток здогад не відрізнити від доведеного
 par = collections.defaultdict(dict); spo = collections.defaultdict(dict)
 for c, b in SP.batky.items():
     for q, (rol, st, dok, why) in b.items():
@@ -33,6 +33,11 @@ for a, b in SP.shliub.items():
     for q, (st, dok, why) in b.items():
         if ok(st, dok): spo[a][q] = ('family' if dok == 'oral' else st, why)
 
+SYLA = {'family': 1, 'patronymic': 1, 'hypothesis': 0, 'unresolved': 0}; inshi = collections.defaultdict(list)
+for c, ps in par.items():      # у родині одне місце для тата й одне для мами: зайвий кандидат іде в примітку
+    for s in 'MF':
+        T = sorted((q for q in ps if ({'F': 'M', 'M': 'F'}.get(ps[q][0]) or sex(q)) == s), key=lambda q: -SYLA.get(ps[q][1], 2))
+        for q in T[1:]: inshi[c].append((q, ps.pop(q)))
 adj = collections.defaultdict(set)
 for c, ps in par.items():
     for p in ps: adj[c].add(p); adj[p].add(c)
@@ -86,7 +91,7 @@ def w(level, tag, val=''):
         cut = 200
         while len(line[:cut].encode('utf-8')) > 230: cut -= 10
         cut = next((k for k in range(cut, cut - 60, -1) if ' ' not in line[k - 1:k + 1] and '@' not in line[k - 1:k + 1]), cut)      # пробіл на межі рядка програми гублять
-        L.append(line[:cut]); line = f'{level + 1} CONC ' + line[cut:]
+        L.append(line[:cut]); line = f'{level if tag == "CONT" else level + 1} CONC ' + line[cut:]
     L.append(line)
 
 def wnote(level, text):
@@ -151,6 +156,7 @@ for pid in sorted(inc):
             p['notes'] if p['notes'] else '']
     pn = [f'{"батько" if v[0] == "F" else "мати" if v[0] == "M" else "батько/мати"} {head(q)} — {STATUSW.get(v[1], v[1])}'
           for q, v in par.get(pid, {}).items() if q in inc]
+    pn += [f'інший кандидат: {head(q)} — {STATUSW.get(v[1], v[1])}' for q, v in inshi.get(pid, [])]
     if pn: bits.append('Зв’язки з батьками: ' + '; '.join(pn))
     wnote(1, '\n'.join(x for x in bits if x))
     for k, f in fid.items():
@@ -170,6 +176,7 @@ for k, f in fid.items():
             w(1, 'MARR', 'Y'); wnote(2, f'Шлюб: {STATUSW.get(s, s)}. {why}')
     for c in sorted(fams[k], key=year):
         w(1, 'CHIL', ids[c])
+    if BZ and any(v[1] not in DOVEDENO for c in fams[k] for q, v in par[c].items() if q in k): w(1, 'NOTE', 'Батьківство в цій родині відоме зі слів рідних або з по батькові, документом не доведене.')
     weak = [(c, q, v) for c in fams[k] for q, v in par[c].items() if q in k and v[1] not in DOVEDENO]
     if weak:
         wnote(1, 'Непідтверджені зв’язки: ' + '; '.join(f'{head(q)} → {head(c)}: {STATUSW.get(v[1], v[1])}' + (f' ({v[2]})' if v[1] in ('hypothesis', 'unresolved') else '') for c, q, v in weak))
