@@ -14,9 +14,12 @@ ZVIDKY = {'document': 'Батьківство назване в документ
 
 def ryadok(riven, teg, t=''):
     """Рядок GEDCOM; довгий текст ділиться на CONC, @ подвоюється."""
-    t = str(t).replace('@', '@@').replace('\n', ' '); out = [f'{riven} {teg} {t[:180]}'.rstrip()]
-    out += [f'{riven + 1} CONC {t[i:i + 180]}' for i in range(180, len(t), 180)]
-    return out
+    t = str(t).replace('@', '@@').replace('\n', ' '); out = []
+    while len(t) > 180:
+        k = next((k for k in range(180, 100, -1) if ' ' not in t[k - 1:k + 1] and '@' not in t[k - 1:k + 1]), 180)   # пробіл на межі рядка програми гублять
+        out.append(t[:k]); t = t[k:]
+    out.append(t)
+    return [f'{riven} {teg} {out[0]}'.rstrip()] + [f'{riven + 1} CONC {v}' for v in out[1:]]
 
 
 if __name__ == '__main__':

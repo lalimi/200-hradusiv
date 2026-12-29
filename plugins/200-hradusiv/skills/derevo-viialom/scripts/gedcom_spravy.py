@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Уся справа у GEDCOM 5.5.1: з братами, сестрами, джерелами й статусами, для MyHeritage, Geni чи Gramps.
 
-  python3 gedcom_spravy.py <тека справи> [вихідний.ged] [--korin P-0001] [--lyshe-dovedene]
+  python3 gedcom_spravy.py <тека справи> [вихідний.ged] [--korin P-0001] [--lyshe-dovedene] [--bez-zhyvykh]
 
 Бере реєстри справи (формат скіла hlybokyi-poshuk). Гіпотези потрапляють у файл із приміткою «ГІПОТЕЗА»;
 з --lyshe-dovedene їх немає зовсім: так безпечніше для спільного дерева.
-У файлі є дані про живих, якщо вони є в реєстрі. Не публікуйте його."""
+З --bez-zhyvykh живі й ті, про кого це невідомо, лишаються без імен, дат і джерел, а в інших немає приміток: там бувають імена живих.
+Без нього у файлі є дані про живих. Не публікуйте його."""
 import argparse, collections, datetime, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sprava_dani import DOVEDENO, Sprava
@@ -14,10 +15,11 @@ for _p in (_s.stdin, _s.stdout, _s.stderr):
     if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
 
 _a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-_a.add_argument('teka'); _a.add_argument('out', nargs='?'); _a.add_argument('--korin', default='P-0001'); _a.add_argument('--lyshe-dovedene', action='store_true')
+_a.add_argument('teka'); _a.add_argument('out', nargs='?'); _a.add_argument('--korin', default='P-0001'); _a.add_argument('--lyshe-dovedene', action='store_true'); _a.add_argument('--bez-zhyvykh', action='store_true')
 _x = _a.parse_args(); SP = Sprava(_x.teka); P, A, ROOT = SP.P, SP.A, _x.korin
 if ROOT not in P: sys.exit(f'Людини {ROOT} немає в person-register.csv')
-OUT = _x.out or os.path.join(_x.teka, 'derevo.ged')
+OUT = _x.out or os.path.join(_x.teka, 'derevo-bez-zhyvykh.ged' if _x.bez_zhyvykh else 'derevo.ged')
+BZ = _x.bez_zhyvykh
 head, sex, name = SP.pidpys, SP.stat, SP.imia
 def year(pid):
     m = re.search(r'(1[5-9]\d\d|20\d\d)', P[pid].get('birth_estimate', '') or '')
@@ -26,10 +28,10 @@ ok = lambda st, dok: dok == 'document' or not _x.lyshe_dovedene
 par = collections.defaultdict(dict); spo = collections.defaultdict(dict)
 for c, b in SP.batky.items():
     for q, (rol, st, dok, why) in b.items():
-        if ok(st, dok): par[c][q] = (rol, 'family' if dok == 'oral' else 'patronymic' if dok == 'patronymic' else st, why[:300])
+        if ok(st, dok): par[c][q] = (rol, 'family' if dok == 'oral' else 'patronymic' if dok == 'patronymic' else st, why)
 for a, b in SP.shliub.items():
     for q, (st, dok, why) in b.items():
-        if ok(st, dok): spo[a][q] = ('family' if dok == 'oral' else st, why[:300])
+        if ok(st, dok): spo[a][q] = ('family' if dok == 'oral' else st, why)
 
 adj = collections.defaultdict(set)
 for c, ps in par.items():
@@ -43,29 +45,31 @@ while st:
         if y not in inc: inc.add(y); st.append(y)
 
 MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
+def _den(d, m, r):
+    """Дата, якщо такий день і місяць бувають; 1911-00-00 дає лише рік."""
+    d, m = int(d or 0), int(m or 0)
+    return (f'{d} ' if 1 <= d <= 31 and 1 <= m <= 12 else '') + (f'{MON[m - 1]} ' if 1 <= m <= 12 else '') + r
+
 def gdate(s):
-    s = re.split(r'[(,]', (s or ''))[0].strip()
+    s = re.sub(r'\s*(?:рр?\.|рік|року|роки|років)(?:\s*н\.)?\s*$', '', re.split(r'[(,;]', (s or ''))[0].strip().lower()).strip()
+    s = re.sub(r'^(?:близько|прибл(?:изно|\.)|десь|~|біля|ок(?:оло|\.))\s*', 'бл. ', s)
     if not s: return ''
-    m = re.fullmatch(r'(\d{4})-(\d{2})-(\d{2})', s)
-    if m: return f'{int(m[3])} {MON[int(m[2]) - 1]} {m[1]}'
+    m = re.fullmatch(r'(\d{4})-(\d{1,2})(?:-(\d{1,2}))?', s)
+    if m and not (len(m[2]) == 2 and not m[3] and int(m[2]) > 12): return _den(m[3], m[2], m[1])
+    m = re.fullmatch(r'(\d{1,2})\.(\d{1,2})\.(\d{4})', s)
+    if m: return _den(m[1], m[2], m[3])
+    m = re.fullmatch(r'(\d{1,2})\.(\d{4})', s)
+    if m: return _den(0, m[1], m[2])
     m = re.fullmatch(r'до\s*(?:бл\.\s*)?(\d{4})', s)
     if m: return f'BEF {m[1]}'
-    m = re.fullmatch(r'після\s*(?:\d{1,2}\.\d{1,2}\.)?(\d{4})', s)
+    m = re.fullmatch(r'(?:після|по)\s*(?:\d{1,2}\.\d{1,2}\.)?(\d{4})', s)
     if m: return f'AFT {m[1]}'
-    m = re.fullmatch(r'(\d{1,2})\.(\d{1,2})\.(\d{4})', s)
-    if m: return f'{int(m[1])} {MON[int(m[2]) - 1]} {m[3]}'
-    m = re.fullmatch(r'(\d{1,2})\.(\d{4})', s)
-    if m: return f'{MON[int(m[1]) - 1]} {m[2]}'
     m = re.fullmatch(r'(\d{4})', s)
     if m: return m[1]
-    m = re.fullmatch(r'бл\.\s*(\d{4})', s)
+    m = re.fullmatch(r'(?:бл\.\s*)?(\d{4})\s*\??', s)
     if m: return f'ABT {m[1]}'
-    m = re.fullmatch(r'(?:бл\.\s*|між\s*)?(\d{4})\s*(?:–|-|—|і|та)\s*(\d{4})', s)
-    if m: return f'BET {m[1]} AND {m[2]}'
-    m = re.fullmatch(r'до\s*(\d{4})', s)
-    if m: return f'BEF {m[1]}'
-    m = re.fullmatch(r'(?:після|по)\s*(\d{4})', s)
-    if m: return f'AFT {m[1]}'
+    m = re.fullmatch(r'(?:бл\.\s*|між\s*)?(\d{4})\s*(?:–|-|—|/|і|й|та|або|чи)\s*(\d{4})', s)
+    if m: return f'BET {min(m[1], m[2])} AND {max(m[1], m[2])}'
     return ''
 
 STATUSW = {'single-source': 'одне джерело', 'corroborated': 'підтверджено двома джерелами',
@@ -81,10 +85,12 @@ def w(level, tag, val=''):
     while len(line.encode('utf-8')) > 240:
         cut = 200
         while len(line[:cut].encode('utf-8')) > 230: cut -= 10
+        cut = next((k for k in range(cut, cut - 60, -1) if ' ' not in line[k - 1:k + 1] and '@' not in line[k - 1:k + 1]), cut)      # пробіл на межі рядка програми гублять
         L.append(line[:cut]); line = f'{level + 1} CONC ' + line[cut:]
     L.append(line)
 
 def wnote(level, text):
+    if BZ: return
     parts = text.split('\n')
     w(level, 'NOTE', parts[0])
     for p in parts[1:]: w(level + 1, 'CONT', p)
@@ -114,6 +120,13 @@ w(0, '@U1@ SUBM'); w(1, 'NAME', 'Researcher')
 for pid in sorted(inc):
     p = P[pid]; gn, sn = name(pid); sx = sex(pid)
     w(0, f'{ids[pid]} INDI')
+    if BZ and SP.khovaty(pid):
+        w(1, 'NAME', 'Приховано //'); w(1, 'SEX', sx)
+        for k, f in fid.items():
+            if pid in k: w(1, 'FAMS', f)
+        for k, f in fid.items():
+            if pid in fams[k]: w(1, 'FAMC', f)
+        continue
     w(1, 'NAME', f'{gn} /{sn}/'.strip())
     if gn: w(2, 'GIVN', gn)
     if sn: w(2, 'SURN', sn)
@@ -127,15 +140,15 @@ for pid in sorted(inc):
         w(1, 'DEAT', '' if dd else 'Y')
         if dd: w(2, 'DATE', dd)
     arts = [x.strip() for x in re.split(r'[;, ]+', p['source_artifact_ids']) if x.strip() in A]
-    for aid in arts[:12]:
+    for aid in arts if not BZ else ():      # у назвах документів бувають імена живих
         if aid not in srcs: srcs[aid] = f'@S{len(srcs) + 1}@'
         w(1, 'SOUR', srcs[aid])
     w(1, 'REFN', pid)
-    bits = [f'Як у документах: {p["names_as_written"][:300]}' if p['names_as_written'] else '',
+    bits = [f'Як у документах: {p["names_as_written"]}' if p['names_as_written'] else '',
             f'Народження (як записано): {b}' if b else '', f'Смерть (як записано): {d}' if d else '',
-            f'Місця: {p["places"][:300]}' if p['places'] else '',
-            f'Статус у дослідженні: {p["candidate_status"][:200]}' if p['candidate_status'] else '',
-            p['notes'][:600] if p['notes'] else '']
+            f'Місця: {p["places"]}' if p['places'] else '',
+            f'Статус у дослідженні: {p["candidate_status"]}' if p['candidate_status'] else '',
+            p['notes'] if p['notes'] else '']
     pn = [f'{"батько" if v[0] == "F" else "мати" if v[0] == "M" else "батько/мати"} {head(q)} — {STATUSW.get(v[1], v[1])}'
           for q, v in par.get(pid, {}).items() if q in inc]
     if pn: bits.append('Зв’язки з батьками: ' + '; '.join(pn))
@@ -168,9 +181,10 @@ for aid, s in srcs.items():
     if a['repository_or_archive']: w(1, 'AUTH', a['repository_or_archive'][:200])
     pub = ' '.join(x for x in (a['archival_reference'][:200], a['source_url_or_path'] if a['source_url_or_path'].startswith('http') else '') if x)
     if pub: w(1, 'PUBL', pub)
-    if a['summary']: wnote(1, a['summary'][:700])
+    if a['summary']: wnote(1, a['summary'])
 w(0, 'TRLR')
 open(OUT, 'w', encoding='utf-8', newline='\n').write('\n'.join(L) + '\n')
 print(f'Готово: {OUT}. Людей {len(inc)}, родин {len(fid)}, джерел {len(srcs)}.')
-zh = [head(p) for p in inc if SP.zhyva(p)]
-if zh: print(f'Увага: живих або з невідомою долею {len(zh)}. Перш ніж кудись завантажити, приберіть їх.')
+zh = [p for p in inc if SP.khovaty(p)]
+if BZ: print(f'Приховано людей: {len(zh)}.')
+elif zh: print(f'Увага: живих або з невідомою долею {len(zh)}. Файл не для чужих; для спільного дерева зробіть із --bez-zhyvykh.')

@@ -10,7 +10,6 @@
 Потрібен лише Python. Вікно бачить тільки цей комп'ютер, в інтернет нічого не йде.
 Запускайте у фоні: скрипт сам стежить за реєстрами й вимкнеться за пів години після закриття вікна."""
 import argparse, hashlib, json, os, re, secrets, subprocess, sys, threading, time, urllib.parse, urllib.request, webbrowser
-from datetime import date
 from html import escape as h
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -18,7 +17,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import viialo
 from sprava_dani import Sprava
-from zi_spravy import skhema
+from zi_spravy import riznykh, skhema, skhovaty
 
 ASSETS = Path(__file__).resolve().parents[1] / 'assets' / 'zhyve'
 PRYKLAD = Path(__file__).resolve().parents[1] / 'examples' / 'vyhadana-rodyna.json'
@@ -38,11 +37,7 @@ def bik(n):
 def rik(s): return next(iter(re.findall(r'\b(?:1[5-9]|20)\d\d\b', s or '')), '')
 
 
-def khovaty(S, p):
-    """Живі, а також ті, про кого невідомо, якщо їм могло б бути менше 110 років."""
-    if S.P[p]['living_status'].strip().lower().startswith('deceased'): return False
-    v = rik(S.P[p]['birth_estimate'])
-    return S.P[p]['living_status'].strip().lower() == 'living' or not v or int(v) > date.today().year - 110
+def khovaty(S, p): return S.khovaty(p)
 
 
 def fajl(S, a):
@@ -69,13 +64,12 @@ def zi_spravy(teka, korin, nazva, zhyvi, z_foto):
     S = Sprava(teka)
     if korin not in S.P: raise ValueError(f'людини {korin} немає в person-register.csv')
     N, L, shl, uv = skhema(S, korin); nomer = {p: i for i, p in enumerate(S.P)}
-    skh = {n for n, p in N.items() if not zhyvi and khovaty(S, p)}
-    skh |= {n for n in L if n not in N and n // 2 in skh}
+    skh = set() if zhyvi else skhovaty(S, N, L)
     K, cherha = {}, {}
     for n in sorted(L):
         p = N.get(n); d = N.get(n // 2); st = 'root' if n == 1 else L[n]['evidence']
         cherha[n] = max(nomer.get(p, 0), cherha.get(n // 2, -1) + .01)
-        if n in skh: L[n] = {'given': 'Я' if n == 1 else 'приховано', **({'evidence': st} if n > 1 else {})}; K[n] = {'st': st, 'imia': 'Приховано', 'skh': 1}; continue
+        if n in skh: K[n] = {'st': st, 'imia': 'Приховано', 'skh': 1}; continue
         if not p: K[n] = {'st': st, 'imia': L[n]['given'], 'chomu': f'Ім\'я видно лише з по батькові: {" ".join(L[n // 2]["given"].split()[:2])}.', 'zapyt': f'{L[n]["given"]}, {bik(n)}: ім\'я відоме лише з по батькові дитини. Який документ назве повне ім\'я?'}; continue
         r = S.P[p]; zh = S.zhyva(p); m = '' if zh else re.split(r'[;(]', r['places'])[0].strip(); nar = rik(r['birth_estimate']) if zh else r['birth_estimate'].split(';')[0].strip()
         chomu = S.batky[d][p][3].strip() if n > 1 else ''
@@ -91,8 +85,9 @@ def zi_spravy(teka, korin, nazva, zhyvi, z_foto):
         for a, b in ((n, n + 1), (n + 1, n)):
             if a not in skh and b not in skh: K[a]['shliub'] = S.pidpys(N[b])
     # рядки про реєстр потрібні Claude, а не людині перед вікном
-    uv = [f'Приховано людей: {len(skh)}.'] if skh else [u.replace('розберіться в реєстрі', 'попросіть Claude розібратися') for u in uv if 'спростовано' not in u]
-    return {'title': nazva if nazva and 1 not in skh else 'Родинне дерево', 'people': {str(n): L[n] for n in sorted(L)}, 'marriages': shl}, K, sorted(L, key=lambda n: (cherha[n], n)), uv, sum(1 for n in L if n in N and khovaty(S, N[n]))
+    if not zhyvi: uv = [f'Приховано людей: {riznykh(N, skh)}.'] if skh else []   # у застереженнях бувають імена живих, яких на дереві немає
+    else: uv = [u.replace('розберіться в реєстрі', 'попросіть Claude розібратися') for u in uv if 'спростовано' not in u]
+    return {'title': nazva if nazva and 1 not in skh else 'Родинне дерево', 'people': {str(n): L[n] for n in sorted(L)}, 'marriages': shl}, K, sorted(L, key=lambda n: (cherha[n], n)), uv, len({N[n] for n in L if n in N and khovaty(S, N[n])}), riznykh(N, L), len({(N.get(n // 2), N.get(n)) for n in L if K[n]['st'] == 'document'})
 
 
 def z_fajla(f, nazva):
@@ -100,11 +95,11 @@ def z_fajla(f, nazva):
     for k, v in D['people'].items():
         n = int(k); K[n] = {'st': 'root' if n == 1 else v.get('evidence', 'oral'), 'imia': ' '.join(x for x in (v.get('surname', ''), v.get('given', '')) if x) or 'Ім\'я невідоме', 'notes': v.get('notes', [])}
         K[n]['zapyt'] = f'{K[n]["imia"]}{", " + bik(n) if n > 1 else ""}. Який документ назве батьків цієї людини і де його шукати?'
-    return {**D, 'title': nazva or D.get('title', 'Родинне дерево')}, K, sorted(K), uv, 0
+    return {**D, 'title': nazva or D.get('title', 'Родинне дерево')}, K, sorted(K), uv, 0, len(K), sum(v['st'] == 'document' for v in K.values())
 
 
 def dani(dzherelo, korin='P-0001', nazva=None, zhyvi=True, z_foto=True):
-    D, K, cherha, uv, zhyvykh = zi_spravy(dzherelo, korin, nazva, zhyvi, z_foto) if os.path.isdir(dzherelo) else z_fajla(dzherelo, nazva)
+    D, K, cherha, uv, zhyvykh, liudei, dovedeno = zi_spravy(dzherelo, korin, nazva, zhyvi, z_foto) if os.path.isdir(dzherelo) else z_fajla(dzherelo, nazva)
     kl, shl, ts = viialo.klityny(D)
     for q in kl:
         if q not in K:
@@ -112,7 +107,7 @@ def dani(dzherelo, korin='P-0001', nazva=None, zhyvi=True, z_foto=True):
             K[q] = {'st': 'none', 'imia': 'Ще невідомо', 'chomu': f'Тут має бути {"тато" if q % 2 == 0 else "мама"} людини: {im}.' if im else '', 'zapyt': f'{im}. Хто {"батько" if q % 2 == 0 else "мати"} цієї людини? Подивись, що вже є у справі, і скажи, який документ чи чия розповідь це покаже.' if im else ''}
     for n in K: K[n].update(rid=bik(n), kol=viialo.kolir(n))
     return {'nazva': D['title'], 'pidpys': D.get('subtitle', ''), 'span': viialo.SPAN, 'r': viialo.R, 'klityny': kl, 'shliuby': shl, 'tsentr': ts, 'liudy': K, 'cherha': cherha, 'uvaha': uv,
-            'liudei': len(cherha), 'dovedeno': sum(K[n]['st'] == 'document' for n in cherha), 'zhyvykh': zhyvykh}
+            'liudei': liudei, 'dovedeno': dovedeno, 'zhyvykh': zhyvykh}
 
 
 def storinka(D=None, nonce=''):
@@ -237,7 +232,7 @@ if __name__ == '__main__':
     if x.fail:
         try: D = dani(x.dzherelo, x.korin, x.nazva, not x.bez_zhyvykh, False)
         except ValueError as e: sys.exit(str(e))
-        Path(x.fail).write_text(storinka(D), 'utf-8'); print(f'Готово: {x.fail}. Людей {D["liudei"]}, доведено документом {D["dovedeno"]}.')
+        v = Path(x.fail).expanduser(); v.parent.mkdir(parents=True, exist_ok=True); v.write_text(storinka(D), 'utf-8'); print(f'Готово: {x.fail}. Людей {D["liudei"]}, доведено документом {D["dovedeno"]}.')
         if D['zhyvykh']: print('Живих приховано.' if x.bez_zhyvykh else f'Увага: у файлі є живі люди або ті, про кого це невідомо ({D["zhyvykh"]}). Показуєте не лише рідним? Зробіть із --bez-zhyvykh.')
         sys.exit()
     Z = Dzherelo(x)

@@ -45,7 +45,8 @@ def poshuk(zapyt, lim):
     c, t = get(API + urllib.parse.urlencode(dict(action='query', list='search', srsearch=zapyt, srnamespace='*', srlimit=lim, format='json')))
     if c != 200:
         sys.exit(vidmova(c))
-    r = json.loads(t)['query']
+    r = json.loads(t).get('query')
+    if not r: sys.exit('Сайт не прийняв запит. Спростіть слова й спробуйте ще раз.')
     print(f'Усього збігів: {r["searchinfo"]["totalhits"]}, показано {len(r["search"])}')
     for x in r['search']:
         print('-', x['title'], '|', chysto(x['snippet'])[:220])
@@ -69,7 +70,11 @@ def opys(nazva, filtr, roky):
         cells = [chysto(z) for z in re.findall(r'<t[dh][\s\S]*?</t[dh]>', r)]
         if cells:
             rows.append((' | '.join(cells), 'redlink=1' in r))
-    lo, hi = (int(x) for x in roky.split('-')) if roky else (None, None)
+    lo = hi = None
+    if roky:
+        m = re.fullmatch(r'(\d{4})(?:\s*[-–—]\s*(\d{4}))?', roky.strip())
+        if not m: sys.exit('Роки пишіть як 1911 або 1900-1920')
+        lo, hi = int(m[1]), int(m[2] or m[1])
     hits = [(s, red) for s, red in rows
             if (not filtr or re.search(filtr, s, re.I)) and (lo is None or roky_v(s) & set(range(lo, hi + 1)))]
     print(f'{nazva}: рядків {len(rows)}, підходить {len(hits)}')

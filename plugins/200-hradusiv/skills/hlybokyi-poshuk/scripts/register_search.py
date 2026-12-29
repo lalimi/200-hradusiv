@@ -540,7 +540,7 @@ def register(case, input_path, goal):
                                            "input": str(Path(input_path).expanduser().resolve()), "sha256": hashlib.sha256(input_bytes).hexdigest()}),
                         "result_status": status, "artifact_ids": ";".join(artifact_ids),
                         "blocker": encode(data["blocked"]) if data.get("blocked") else "",
-                        "next_step": "Проверить оригиналы, различить кандидатов и установить независимость; покрытие ограничено указанным набором."})
+                        "next_step": "Відкрити самі документи зі списку й перевірити, чи це та людина: охоплено лише вказаний набір."})
             logs.append(row)
         # A rerun after an interruption between these writes reuses source_key and search_key.
         save_register(artifact_path, artifact_fields, artifacts)

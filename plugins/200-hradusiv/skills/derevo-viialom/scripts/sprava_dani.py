@@ -1,18 +1,22 @@
 """Спільне для zi_spravy.py і gedcom_spravy.py: читає реєстри справи (формат скіла hlybokyi-poshuk), імена, стать, зв'язки."""
 import collections, csv, json, os, re
+from datetime import date
 
 DOVEDENO = {'single-source', 'corroborated', 'strongly-corroborated'}
 # розповідь, чуже дерево, рядок індексу чи упорядкована збірка: ще не документ
 NE_DOK = re.compile(r'(?i)testimon|interview|oral|recollect|memor|family[- ]account|user-tree|розпов|зі слів|спогад|чуже дерево|\bindex|compilation|покажчик')
 NAZVANO = re.compile(r'(?i)(?<!не )(?<!not )(прямо наз|названо|називає|directly name|names (the|both|his|her))')
+NE_NAZVANO = re.compile(r'(?i)(?<!\w)не\s+(?:прямо\s+)?(?:назв|назив|вказ|згад|запис)|not (?:directly )?nam|does not name|not mention')
 ZI_SLIV = re.compile(r'(?i)зі слів|за словами|со слов|according to (the )?family|family says')
 Z_PO_BATKOVI = re.compile(r'(?i)patronymic|по батькові|по-батькові|отчеств')
+SYLA = {'': 0, 'patronymic': 1, 'oral': 2, 'document': 3}
 CHOL_A = {'Сава', 'Савва', 'Кузьма', 'Микола', 'Ілля', 'Ілько', 'Хома', 'Фома', 'Лука', 'Микита', 'Никита', 'Ярема', 'Сила'}
 
 
 def riadky(teka, f):
     p = os.path.join(teka, f)
-    return list(csv.DictReader(open(p, encoding='utf-8-sig', newline=''))) if os.path.exists(p) else []
+    if not os.path.exists(p): return []
+    with open(p, encoding='utf-8-sig', newline='') as d: return [{k: v or '' for k, v in r.items() if k} for r in csv.DictReader(d) if any(v for v in r.values())]
 
 
 class Sprava:
@@ -35,6 +39,10 @@ class Sprava:
                 self.poza.append(f'{r["relationship_id"]}: спростовано, не показую'); continue
             D = [x for x in re.split(r'[;,\s]+', r['supporting_artifact_ids']) if x in self.A]
             if t in ('father-of', 'mother-of', 'parent-of'):
+                if a in self.batky[b]:      # той самий зв'язок записано двічі: лишається краще доведений
+                    st = self.batky[b][a]
+                    if SYLA[self.dokaz(r)] < SYLA[st[2]]: self.batky[b][a] = ({'father-of': 'F', 'mother-of': 'M'}.get(t) or st[0], *st[1:]); continue
+                    if t == 'parent-of' and st[0]: t = {'F': 'father-of', 'M': 'mother-of'}[st[0]]
                 self.docs[b, a] = D
                 self.batky[b][a] = ({'father-of': 'F', 'mother-of': 'M'}.get(t, ''), s, self.dokaz(r), r['rationale'])
             elif t in ('sibling-of', 'sibling', 'brother-of', 'sister-of'):
@@ -50,7 +58,7 @@ class Sprava:
         dok = any(a['directness'].strip().lower() == 'direct' and not NE_DOK.search(a['source_type']) for a in arts)
         if dok and NAZVANO.search(why): return 'document'
         # документ при зв'язку є, але пояснення каже, що він лише узгоджується з розповіддю
-        if ZI_SLIV.search(why): return 'oral'
+        if ZI_SLIV.search(why) or NE_NAZVANO.search(why): return 'oral'
         if Z_PO_BATKOVI.search(why): return 'patronymic'
         return 'document' if dok else 'oral'
 
@@ -83,9 +91,29 @@ class Sprava:
             if v[2]: o |= {d for d, w in self.batky.items() if d != pid and w.get(b, ('', '', ''))[2]}
         return sorted(o)
 
+    def kola(self):
+        """Кола в реєстрі: людина виходить предком самій собі. [[дитина, ..., та сама дитина]]"""
+        stan, out = {}, []
+        for s in sorted(self.batky):
+            if s in stan: continue
+            stan[s] = 1; st = [(s, iter(sorted(self.batky[s])))]
+            while st:
+                b = next(st[-1][1], None)
+                if b is None: stan[st.pop()[0]] = 2
+                elif stan.get(b) == 1: L = [p for p, _ in st]; out.append(L[L.index(b):] + [b])
+                elif b not in stan: stan[b] = 1; st.append((b, iter(sorted(self.batky.get(b, ())))))
+        return out
+
     def brakuie(self, pid):
         """Що треба з'ясувати, перш ніж шукати книгу з його чи її народженням."""
         r = self.P[pid]; v = re.search(r'\b(1[5-9]\d\d|20\d\d)\b', r['birth_estimate'] or '')
         return [n for n, ok in (('рік народження', v), ('село', r['places'].strip()), ('віра', r['confession_or_community_as_recorded'].strip() or (v and int(v[0]) >= 1925))) if not ok]
 
     def zhyva(self, pid): return not self.P[pid]['living_status'].strip().lower().startswith('deceased')
+
+    def khovaty(self, pid):
+        """Кого не показувати чужим: живі, а також ті, про кого невідомо, якщо їм могло б бути менше 110 років."""
+        r = self.P[pid]; st = r['living_status'].strip().lower()
+        if st.startswith('deceased'): return False
+        v = re.search(r'\b(?:1[5-9]|20)\d\d\b', r['birth_estimate'] or '')
+        return st == 'living' or not v or int(v[0]) > date.today().year - 110

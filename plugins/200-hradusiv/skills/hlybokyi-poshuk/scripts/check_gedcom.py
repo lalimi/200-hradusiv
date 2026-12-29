@@ -414,6 +414,9 @@ def check_registers(records: list[Node], case_dir: Path, errors: list[str], warn
     errors.extend(register_errors)
     if register_errors:
         return
+    for row in relations:  # GEDCOM families do not say more than parent-of
+        if row["relationship_type"] in {"father-of", "mother-of"}:
+            row["relationship_type"] = "parent-of"
     people = {row["person_id"]: row for row in person_rows if row.get("person_id")}
     indi_by_xref = {record.xref: record for record in records if record.tag == "INDI" and record.xref}
     mapped: dict[str, str] = {}

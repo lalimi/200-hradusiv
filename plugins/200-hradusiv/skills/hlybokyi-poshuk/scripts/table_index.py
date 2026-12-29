@@ -98,9 +98,12 @@ def check_worksheet_order(payload: bytes, part: str):
                 element.clear()
 
 
+APOSTROPHES = dict.fromkeys(map(ord, "’ʼ‘`´′＇"), "'")
+
+
 def normalize(value: str) -> str:
     # Indexes often write е for ё, so treat them alike, as build_register_db.py and gwar.py do.
-    return " ".join(unicodedata.normalize("NFKC", value).casefold().replace("ё", "е").split())
+    return " ".join(unicodedata.normalize("NFKC", value).casefold().replace("ё", "е").translate(APOSTROPHES).split())
 
 
 def drop_trailing_empty(values: list[str]) -> list[str]:

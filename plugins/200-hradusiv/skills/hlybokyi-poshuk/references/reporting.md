@@ -14,7 +14,7 @@ Check HTML readability, links and images and give the user a link to the file. H
 
 ## Optional SVG kinship charts (`scripts/kinship_charts.py`)
 
-For a conventional chart, optionally use `scripts/kinship_charts.py --case-dir <case> --root <person_id>`. It writes local landscape/portrait ancestor charts, fans, hourglasses and descendant lists in SVG. Pass `--lang en` or `--lang ru` for those languages; the default is `ru`. For chart selection, generations, focus, links and output folder see the README or `--help`. For any other output language, localize the generated SVG titles, labels and evidence notes before delivery.
+For a conventional chart, optionally use `scripts/kinship_charts.py --case-dir <case> --root <person_id>`. It writes local landscape/portrait ancestor charts, fans, hourglasses and descendant lists in SVG. Labels are Ukrainian by default; pass `--lang en` or `--lang ru` for those languages. For chart selection, generations, focus, links and output folder see the README or `--help`. For any other output language, localize the generated SVG titles, labels and evidence notes before delivery.
 
 - Parent branches are neutral. Do not infer sex, father/mother roles or biology from names or assign Ahnentafel numbers.
 - Show relationship types and statuses from the register, including limits and omissions.

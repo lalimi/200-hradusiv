@@ -5,7 +5,7 @@
   python3 prizvyshcha.py Нікітчук --povno
 
 Друкує форми українською, російською (радянською й дореформеною) та латинкою, а також типові заміни на слух."""
-import argparse, re
+import argparse, re, sys, unicodedata
 
 GOL = 'аеєиіїоуюяэыё'
 RU = {'і': 'и', 'ї': 'и', 'и': 'ы', 'є': 'е', 'ґ': 'г', "'": 'ъ', '’': 'ъ'}
@@ -77,7 +77,8 @@ if __name__ == '__main__':
         if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument('prizvyshche'); a.add_argument('--povno', action='store_true', help='усі заміни на слух, не лише найчастіші')
-    x = a.parse_args(); s = x.prizvyshche.strip().lower()
+    x = a.parse_args(); s = re.sub("[ʼ`‘´]", "’", unicodedata.normalize('NFC', x.prizvyshche.strip().lower()))
+    if not s or re.search('[a-z]', s): sys.exit('Напишіть прізвище кирилицею, як по-українськи: не Kowalski, а Ковальський. Латинську форму скрипт покаже сам.')
     ru = rosiiskoiu(s); zh = zhinoche(s)
     P = lambda n, L: print(f'{n}:', ', '.join(velyka(v) for v in dict.fromkeys(L)))
     P('Українською', [s] + ([zh] if zh else []))

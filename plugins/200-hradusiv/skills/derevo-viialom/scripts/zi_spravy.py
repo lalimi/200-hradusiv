@@ -3,6 +3,7 @@
 
   python3 zi_spravy.py <тека справи> --korin P-0001 --nazva "Родовід Марка"
   python3 viialo.py <тека справи>/derevo.json --png
+  python3 zi_spravy.py <тека справи> --bez-zhyvykh             для чужих очей: derevo-bez-zhyvykh.json, імен живих там немає
 
 Гіпотези на дерево не потрапляють: скрипт перелічує їх окремо. Імена, які видно лише з по батькові, додає сам.
 Живим лишає тільки рік народження. Наявний derevo.json перезаписує, тож правте реєстри, а не його."""
@@ -36,6 +37,11 @@ def korotko(s, maks=26):
     return s if len(s) <= maks else s[:maks + 1].rsplit(' ', 1)[0].rstrip(' ,.') + '…'
 
 
+def riznykh(N, L):
+    """Скільки різних людей у клітинках: спільний предок двох гілок стоїть у віялі двічі, але він один."""
+    return len({N.get(n) or ('з по батькові', N.get(n // 2, n)) for n in L})
+
+
 def skhema(S, korin):
     """Реєстри -> ({номер у дереві: person_id}, клітинки, шлюби, застереження)."""
     N, L, uv = {1: korin}, {}, list(S.poza)
@@ -51,7 +57,8 @@ def skhema(S, korin):
         L[n] = q
         for b, (rol, st, dok, why) in sorted(S.batky.get(p, {}).items(), key=lambda t: RANH[t[1][2]]):   # місце дістається тому, хто краще доведений
             z = {'F': 'M', 'M': 'F'}.get(rol) or S.stat(b); m = 2 * n if z == 'M' else 2 * n + 1
-            if not dok: uv.append(f'{S.pidpys(b)} → {S.pidpys(p)}: гіпотеза ({st}), на дерево не потрапляє')
+            if b in {N.get(n >> i) for i in range(n.bit_length())}: uv.append(f'{S.pidpys(b)} → {S.pidpys(p)}: коло, людина виходить предком самій собі. Далі цієї гілки не малюю, виправте реєстр')
+            elif not dok: uv.append(f'{S.pidpys(b)} → {S.pidpys(p)}: гіпотеза ({st}), на дерево не потрапляє')
             elif z == 'U': uv.append(f'{S.pidpys(b)}: не видно, тато це чи мама. Запишіть зв\'язок як father-of або mother-of')
             elif m in N: uv.append(f'{S.pidpys(p)}: два кандидати на місце {"тата" if z == "M" else "мами"} ({S.pidpys(N[m])} і {S.pidpys(b)}). Показано краще підтвердженого, розберіться в реєстрі')
             elif m > 127: uv.append(f'{S.pidpys(b)}: далі шостого покоління, зробіть окреме дерево')
@@ -64,17 +71,26 @@ def skhema(S, korin):
     return N, L, shl, uv
 
 
+def skhovaty(S, N, L):
+    """Прибирає з клітинок живих і тих, хто може бути живий, разом з іменами, видними з їхнього по батькові. Повертає сховані номери."""
+    skh = {n for n, p in N.items() if S.khovaty(p)}; skh |= {n for n in L if n not in N and n // 2 in skh}
+    for n in skh: L[n] = {'given': 'Я' if n == 1 else 'приховано', **({'evidence': L[n]['evidence']} if n > 1 else {})}
+    return skh
+
+
 if __name__ == '__main__':
     import sys as _s  # Windows: інакше українські літери ламають вивід
     for _p in (_s.stdin, _s.stdout, _s.stderr):
         if hasattr(_p, 'reconfigure'): _p.reconfigure(encoding='utf-8', errors='replace')
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument('teka'); a.add_argument('--korin', default='P-0001'); a.add_argument('--nazva'); a.add_argument('--pidpys', default=''); a.add_argument('--out')
+    a.add_argument('teka'); a.add_argument('--korin', default='P-0001'); a.add_argument('--nazva'); a.add_argument('--pidpys', default=''); a.add_argument('--out'); a.add_argument('--bez-zhyvykh', action='store_true', help='сховати живих і тих, про кого це невідомо')
     x = a.parse_args(); S = Sprava(x.teka)
     if x.korin not in S.P: sys.exit(f'Людини {x.korin} немає в person-register.csv')
     N, L, shl, uv = skhema(S, x.korin)
-    D = {'title': x.nazva or 'Родинне дерево', 'subtitle': x.pidpys, 'people': {str(n): L[n] for n in sorted(L)}, 'marriages': shl}
-    out = x.out or os.path.join(x.teka, 'derevo.json')
+    skh = skhovaty(S, N, L) if x.bez_zhyvykh else set()
+    if x.bez_zhyvykh: uv = [f'Приховано людей: {riznykh(N, skh)}. Перш ніж показувати чужим, подивіться на дерево самі'] if skh else []
+    D = {'title': x.nazva if x.nazva and 1 not in skh else 'Родинне дерево', 'subtitle': x.pidpys, 'people': {str(n): L[n] for n in sorted(L)}, 'marriages': shl}
+    out = x.out or os.path.join(x.teka, 'derevo-bez-zhyvykh.json' if x.bez_zhyvykh else 'derevo.json')
     json.dump(D, open(out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
-    print(f'Готово: {out}. Людей {len(L)}, доведено документом {sum(v.get("evidence") == "document" for v in L.values())}.')
+    print(f'Готово: {out}. Людей {riznykh(N, L)}, доведено документом {len({(N.get(n // 2), N.get(n)) for n, v in L.items() if v.get("evidence") == "document"})}.')
     for u in uv: print('Увага:', u)

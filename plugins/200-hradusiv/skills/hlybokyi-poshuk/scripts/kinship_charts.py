@@ -50,6 +50,22 @@ STYLE = {  # stroke, fill
     "root": ("#242323", "#ffffff"),
 }
 LEGEND = {
+    "uk": {
+        "corroborated": "підтверджено", "single-source": "одне джерело", "hypothesis": "здогад",
+        "generation": "ПОКОЛІННЯ", "ancestors": "ПРЕДКИ ↑", "descendants": "НАЩАДКИ ↓",
+        "paternal": "← рід одного з батьків", "maternal": "рід другого з батьків →",
+        "pedigree-landscape": "Родовід (альбомний)", "pedigree-portrait": "Родовід (портретний)",
+        "fan": "Віяло", "hourglass": "Пісочний годинник", "descendancy": "Дерево нащадків",
+        "unknown-nature": "вид спорідненості не вказано",
+        "neutral": "Порядок гілок довільний: схема не показує, хто тато, а хто мама.",
+        "missing-person": "{rid}: у реєстрі людей немає {a} або {b}; зв'язок не показано",
+        "conflict": "{a} → {b}: є рядок, що це спростовує; зв'язок показано як сумнівний",
+        "many-parents": "{pid}: записано більше двох батьків; здогади тут не показано",
+        "cycle": "{a} → {b}: коло, людина виходить предком самій собі; зв'язок не показано",
+        "repeat": "{pid}: трапляється серед нащадків ще раз; показано один раз",
+        "empty": "у relationship-register.csv немає жодного зв'язку з батьками: на схемах буде лише одна людина",
+        "isolated": "{pid}: немає зв'язків із батьками чи дітьми; на схемах буде одна людина",
+    },
     "ru": {
         "corroborated": "подтверждено", "single-source": "один источник", "hypothesis": "гипотеза",
         "generation": "ПОКОЛЕНИЕ", "ancestors": "ПРЕДКИ ↑", "descendants": "ПОТОМКИ ↓",
@@ -60,7 +76,7 @@ LEGEND = {
         "neutral": "Порядок ветвей нейтральный; parent-of не устанавливает пол или биологическое родство.",
         "missing-person": "{rid}: отсутствующий участник {a} / {b}; связь не показана",
         "conflict": "{a} → {b}: есть противоречащая строка; связь показана как спорная",
-        "many-parents": "{pid}: больше двух родителей parent-of; расширение этой ветви не показано",
+        "many-parents": "{pid}: больше двух родителей parent-of; гипотезы здесь не показаны",
         "cycle": "{a} → {b}: цикл parent-of; ребро не показано",
         "repeat": "{pid}: повторно встречен среди потомков; показан один раз",
         "empty": "в relationship-register.csv нет ни одной рисуемой связи parent-of: "
@@ -77,7 +93,7 @@ LEGEND = {
         "neutral": "Neutral branch order. A parent-of link does not establish sex or biological parentage.",
         "missing-person": "{rid}: missing person in {a} / {b}. Link omitted.",
         "conflict": "{a} → {b}: records conflict. The link is shown as disputed.",
-        "many-parents": "{pid}: more than two parent-of links. This branch is not expanded.",
+        "many-parents": "{pid}: more than two parent-of links. Hypotheses are omitted here.",
         "cycle": "{a} → {b}: parent-of cycle. Link omitted.",
         "repeat": "{pid}: repeated descendant shown once.",
         "empty": "No drawable parent-of links in relationship-register.csv. Only the root is shown. "
@@ -123,7 +139,7 @@ def year_span(row: dict[str, str], lang: str = "ru") -> str:
     if birth and death:
         return f"{birth} – {death}"
     if birth:
-        return f"{'р.' if lang == 'ru' else 'b.'} {birth}"
+        return f"{ {'ru': 'р.', 'uk': 'нар.'}.get(lang, 'b.')} {birth}"
     return f"† {death}" if death else ""
 
 
@@ -145,8 +161,16 @@ def add_edge(edges: list[tuple[str, str]], pid: str, strength: str) -> None:
     edges.append((pid, strength))
 
 
+# The kit's own registers name the parent's role; layouts need only the parent link.
+PARENT_KINDS = {"father-of", "mother-of"}
+
+
+def relation_kind(row):
+    return "parent-of" if row["relationship_type"] in PARENT_KINDS else row["relationship_type"]
+
+
 def relation_key(row):
-    kind = row["relationship_type"]
+    kind = relation_kind(row)
     pair = (row["person_a_id"], row["person_b_id"])
     return ("spouse-of", *sorted(pair)) if kind in ("spouse", "spouse-of") else (kind, *pair)
 
@@ -170,7 +194,7 @@ def load_family(case_dir: Path, lang: str = "ru") -> tuple[Family, dict[str, str
     family = Family(people, lang=lang)
     contradicted = {relation_key(row) for row in rel_rows if row["status"].casefold() in EXCLUDED}
     for row in rel_rows:
-        a, b, kind, status = row["person_a_id"], row["person_b_id"], row["relationship_type"], row["status"].casefold()
+        a, b, kind, status = row["person_a_id"], row["person_b_id"], relation_kind(row), row["status"].casefold()
         if status in EXCLUDED:
             continue
         if a not in people or b not in people:
@@ -208,7 +232,9 @@ def ancestor_slots(family: Family, root: str, generations: int) -> dict[int, tup
         parents = family.parents.get(pid, [])
         if len(parents) > 2:
             family.warn("many-parents", pid=pid)
-            continue
+            parents = [item for item in parents if item[1] != "hypothesis"]  # a guess must not hide proven parents
+            if len(parents) > 2:
+                continue
         ordered = sorted(parents)
         for slot, item in zip((2 * n, 2 * n + 1), ordered):
             ancestors = {result[k][0] for k in _slot_path(n)}
@@ -647,7 +673,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--focus", help="person_id центра «песочных часов» (по умолчанию --root)")
     parser.add_argument("--descendancy-root", help="person_id предка для схемы потомков (по умолчанию --root)")
     parser.add_argument("--href-template", help="Ссылка с карточки, например '#{person_id}'")
-    parser.add_argument("--lang", choices=sorted(LEGEND), default="ru", help="Язык подписей (ru по умолчанию)")
+    parser.add_argument("--lang", choices=sorted(LEGEND), default="uk", help="Язык подписей (uk по умолчанию)")
     parser.add_argument("--out", type=Path, help="Куда писать SVG (по умолчанию <дело>/charts)")
     parser.add_argument("--overwrite", action="store_true", help="Явно заменить существующие SVG в выбранной папке")
     args = parser.parse_args(argv)
@@ -724,7 +750,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Ошибка: {exc}", file=sys.stderr)
         return 1
     for warning in warnings:
-        print(f"предупреждение: {warning}", file=sys.stderr)
+        print(f"Увага: {warning}", file=sys.stderr)
     return 0
 
 

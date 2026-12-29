@@ -13,9 +13,10 @@
   "oral"        відомо зі слів родини                        -> пунктир
   "patronymic"  ім'я видно лише з по батькові дитини         -> крапки
 marriages: номери чоловіків, чий шлюб із їхньою дружиною названо в документі."""
-import argparse, base64, json, os, shutil, subprocess, sys
+import argparse, base64, json, os, shutil, subprocess, sys, tempfile
 from html import escape as h
 from math import cos, degrees, radians as rad, sin
+from pathlib import Path
 
 SPAN = 200
 R = [(0, 104), (112, 248), (256, 402), (410, 574), (582, 764), (772, 942), (950, 1130)]
@@ -128,13 +129,13 @@ def klityny(D):
     for n in D.get('marriages', []):
         n -= n % 2; g, a, b = misce(n); r = R[g][0] + 26; q = rad(b)
         Z[n] = (f'<g class="ring {kolir(n)}" transform="translate({r * sin(q):.1f} {-r * cos(q):.1f}) rotate({b:.2f})"><rect x="-21" y="-14" width="42" height="28" rx="14"/><circle cx="-5.5" r="7.5"/><circle cx="5.5" r="7.5"/></g>')
-    kor = L[1].get('given', 'Я').split()[0]
+    kor = (L[1].get('given') or 'Я').split()[0]
     return K, Z, (f'<circle class="root" r="{R[0][1]}"/><text class="rt" y="12" data-w="180" font-size="40" text-anchor="middle">{h(kor)}</text>')
 
 
 def svg(D):
     L = {int(k): v for k, v in D['people'].items()}
-    K, Z, C = klityny(D); kor = L[1].get('given', 'Я').split()[0]
+    K, Z, C = klityny(D); kor = (L[1].get('given') or 'Я').split()[0]
     x, y, w, v = ramka(L)
     return f'<svg class="fansvg" style="max-width:{w * 1.15:.0f}px" viewBox="{x:.0f} {y:.0f} {w:.0f} {v:.0f}" role="img" aria-label="Дерево віялом: у центрі {h(kor)}, ліворуч рід тата, праворуч рід мами">{"".join([*K.values(), *Z.values(), C])}</svg>'
 
@@ -225,5 +226,10 @@ if __name__ == '__main__':
         png = os.path.splitext(out)[0] + '.png'
         _, _, w, v = ramka({int(k): 1 for k in D['people']})
         H = int(min(1384, w * 1.15) * v / w) + (275 if len(D.get('subtitle', '')) < 90 else 330)
-        subprocess.run([b, '--headless', '--no-sandbox', '--disable-background-networking', '--disable-component-update', '--hide-scrollbars', '--force-device-scale-factor=2', f'--window-size=1440,{H}', '--virtual-time-budget=4000', f'--screenshot={os.path.abspath(png)}', 'file://' + os.path.abspath(out) + '#png'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
-        print('Готово:' if os.path.exists(png) else 'PNG не вийшов:', png)
+        if os.path.exists(png): os.remove(png)      # стара картинка не повинна видавати себе за нову
+        prof = tempfile.mkdtemp()      # свій профіль: відкритий поруч Chrome не заважає
+        try: subprocess.run([b, '--headless', '--no-sandbox', f'--user-data-dir={prof}', '--no-first-run', '--disable-background-networking', '--disable-component-update', '--hide-scrollbars', '--force-device-scale-factor=2', f'--window-size=1440,{H}', '--virtual-time-budget=4000', f'--screenshot={os.path.abspath(png)}', Path(out).resolve().as_uri() + '#png'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        except (OSError, subprocess.TimeoutExpired): pass
+        shutil.rmtree(prof, ignore_errors=True)
+        if os.path.exists(png): print('Готово:', png)
+        else: sys.exit('PNG не вийшов. Дерево є у файлі HTML: відкрийте його й зробіть знімок екрана або збережіть картинку з живого дерева.')

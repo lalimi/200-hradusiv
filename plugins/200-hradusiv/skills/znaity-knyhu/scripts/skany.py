@@ -35,10 +35,14 @@ def api(**k):
                 break
             ra = e.headers.get('Retry-After', '')
             time.sleep(max(10, int(ra) + 2 if ra.isdigit() else 10))
+        except (OSError, ValueError) as e:
+            sys.exit(f'Немає зв\'язку з Вікісховищем: {e}. Це не означає, що файла немає.')
     sys.exit(f'Вікісховище відповіло {c}. Спробуйте за кілька хвилин. Назва файла часто є і на сторінці справи у Вікіджерелах: vikidzherela.py storinka …')
 
 
 def nazva(t):
+    m = re.search(r'[?&]title=([^&#]+)', t)      # посилання, яке друкує сам скрипт
+    if m: t = m[1].replace('+', ' ')
     t = re.sub(r'^(File|Файл):', '', urllib.parse.unquote(t.split('/wiki/')[-1]).strip()).replace('_', ' ')
     return t[:1].upper() + t[1:]
 

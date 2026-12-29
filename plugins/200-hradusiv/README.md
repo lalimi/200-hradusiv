@@ -44,4 +44,4 @@
 
 Глибокий пошук побудовано на [ex-ussr-kinship-research](https://github.com/DenisSergeevitch/ex-ussr-kinship-research) Дениса Ширяєва та учасників (MIT). Каталог справ: [Качиний Інспектор](https://inspector.duckarchive.com), волонтерський проєкт Олександра Товмача. Якщо він вам допоміг, підтримайте його.
 
-Умови користування: [UMOVY.md](UMOVY.md).
+Що нового: [ZMINY.md](ZMINY.md). Умови користування: [UMOVY.md](UMOVY.md).

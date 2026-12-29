@@ -17,7 +17,7 @@ else:
 REFERENCES = Path(__file__).resolve().parents[1] / "references"
 REGIONS = {"belarus": "Historical Belarus", "ukraine": "Historical Ukraine"}
 HINTS = {
-    "parish": ("parish", "church book", "метрик", "метрич", "приход", "параф", "исповед"),
+    "parish": ("parish", "church book", "метрик", "метрич", "приход", "параф", "исповед", "сповід"),
     "revision": ("revision", "ревиз", "ревіз"),
     "census": ("census", "перепис"),
     "civil": ("civil registration", "civil record", "загс", "рацс", "гражданского состояния"),
@@ -110,6 +110,8 @@ STEMS = tuple(tuple(group.split()) for group in (
     "георгиев георгіїв",
     "генеалогічн генеалогическ генеалагічн genealogical",
     "потер втрат casualt losses",
+    "исповед сповід confession",
+    "расстрел розстріл",
 ))
 PLACES = tuple(tuple(group.split()) for group in (
     "беларус белорус білорус belarus",
@@ -138,6 +140,13 @@ PLACES = tuple(tuple(group.split()) for group in (
     "тульск тула тулы туле тулу tula",
     "днепропетров дніпропетров dnipropetrov",
     "воронеж воронез voronezh",
+    "киев київ києв киів kyiv kiev",
+    "львов львів lviv lwow lemberg",
+    "чернигов черніг chernihiv chernigov",
+    "винниц вінниц vinnyts vinnits",
+    "волын волин volhyn volyn",
+    "черновц чернівц буковин chernivtsi bukovin",
+    "ровен ровно рівне рівнен rivne rovno",
 ))
 PLACE_KEYS = {group[0] for group in PLACES} | {"рига"}
 COUNTRY_HINTS = {"вильнюс": "литва", "ташкент": "узбек"}
@@ -160,7 +169,7 @@ def concepts(text):
     text = re.sub(r"\bcamps?\b", "лагеря", text)
     # Match common place forms such as Новомосковского / Новомосковский
     # and Бабайковке / Бабайковка without changing the displayed spelling.
-    text = re.sub(r"(?<=\w)(ск|ськ)(?:ий|ій|ого|ому|ом|им|ая|ой|ую|а|ої)\b", r"\1", text)
+    text = re.sub(r"(?<=\w)(ск|цк|зк|ськ|цьк|зьк)(?:ий|ій|ого|ому|ом|им|ая|ой|ую|а|ої)\b", r"\1", text)
     text = re.sub(r"(?<=\w)(овк|івк)(?:а|и|е|у|ой|ою)\b", r"\1", text)
     words = set(re.findall(r"[^\W\d_]{3,}", text))
     return {next((group[0] for group in VOCABULARY if word.startswith(group)), word) for word in words}

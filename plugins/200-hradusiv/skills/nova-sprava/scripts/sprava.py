@@ -23,7 +23,7 @@ if not RUSHII.is_dir(): sys.exit('Поруч немає скіла hlybokyi-posh
 os.environ.setdefault('KINSHIP_LANG', 'uk'); os.environ.setdefault('PYTHONDONTWRITEBYTECODE', '1'); sys.dont_write_bytecode = True
 sys.path[:0] = [str(RUSHII), str(VIIALO)]
 from research_common import next_id, outside_skill, read_register, register_lock, save_register, SourceError
-from sprava_dani import Sprava
+from sprava_dani import DOVEDENO, NAZVANO, Sprava
 
 R = {'liudy': ('person-register.csv', 'person_id', 'P-'), 'dokumenty': ('artifact-register.csv', 'artifact_id', 'A-'), 'zviazky': ('relationship-register.csv', 'relationship_id', 'R-'), 'poshuky': ('search-log.csv', 'search_id', 'S-')}
 # вид: (source_type, directness, чи документ)
@@ -53,7 +53,9 @@ class Reiestr:
     def zapys(self): save_register(self.p, self.f, self.r)
 
 
-def spysok(v): return [x for x in re.split(r'[;,\s]+', v or '') if x]
+def nomer(v):      # «Р-0001» кирилицею чи «p-0001» теж номер
+    v = (v or '').strip(); return v.upper().translate(str.maketrans('РА', 'PA')) if re.fullmatch(r'[PpAaРрАа]-\d+', v) else v
+def spysok(v): return [nomer(x) for x in re.split(r'[;,\s]+', v or '') if x]
 def ye(reg, nomery, shcho):
     for n in nomery:
         if not reg.znaity(n): stop(f'{shcho} {n} немає у справі')
@@ -72,6 +74,10 @@ def dokument(x):
     if not (x.fail or x.url or x.shyfr) and VYDY[x.vyd][2]: stop('у документа має бути --fail, --url або --shyfr. Якщо про нього лише розповіли, поставте --vyd perekaz')
     if VYDY[x.vyd][2] and not x.bachyly: stop('додайте --bachyly, якщо ви самі прочитали цей документ (фото чи скан). Якщо ні, поставте --vyd perekaz або pokazhchyk')
     if x.fail and not (Path(x.teka) / x.fail).is_file() and not Path(x.fail).is_file(): stop(f'файла {x.fail} немає')
+    if x.fail:      # у реєстрі шлях від теки справи: інакше дерево не покаже фото
+        t = Path(x.teka).resolve(); p = (t / x.fail) if (t / x.fail).is_file() else Path(x.fail); p = p.resolve()
+        x.fail = p.relative_to(t).as_posix() if t in p.parents else str(p)
+        if t not in p.parents: print('Порада: покладіть копію фото в теку справи, інакше живе дерево його не покаже.')
     st, dr, dok = VYDY[x.vyd]
     with register_lock(Path(x.teka)):
         A, P = Reiestr(x.teka, 'dokumenty'), Reiestr(x.teka, 'liudy'); ye(P, spysok(x.pro), 'людини')
@@ -96,6 +102,7 @@ def liudyna(x):
 
 def vyprav(x):
     m = {'imia': 'preferred_label', 'rik': 'birth_estimate', 'pomer': 'death_estimate', 'mistse': 'places', 'vira': 'confession_or_community_as_recorded', 'zaniattia': 'occupation_or_status', 'napysano': 'names_as_written'}
+    x.id = nomer(x.id)
     with register_lock(Path(x.teka)):
         P, A = Reiestr(x.teka, 'liudy'), Reiestr(x.teka, 'dokumenty'); p = P.znaity(x.id)
         if not p: stop(f'людини {x.id} немає')
@@ -114,28 +121,50 @@ def vyprav(x):
 
 def zviazok(x):
     t, dk = ZV[x.khto], spysok(x.dokaz)
+    x.a, x.b = nomer(x.a), nomer(x.b)
     if x.a == x.b: stop('людина не може бути родичем самій собі')
+    if x.zdohad and (x.dva_nezalezhni or x.po_batkovi): stop('--zdohad це припущення, тож разом із --dva-nezalezhni чи --po-batkovi не буває. Оберіть щось одне')
+    if x.po_batkovi and x.dva_nezalezhni: stop('--po-batkovi і --dva-nezalezhni разом не бувають: по батькові не називає людину, а документи мають її назвати')
     if not dk and not x.zdohad and not x.po_batkovi: stop('потрібен --dokaz A-…, або --zdohad, або --po-batkovi')
     with register_lock(Path(x.teka)):
         P, A, Z = Reiestr(x.teka, 'liudy'), Reiestr(x.teka, 'dokumenty'), Reiestr(x.teka, 'zviazky'); ye(P, [x.a, x.b], 'людини'); ye(A, dk, 'документа')
         nyni = next((r for r in Z.r if r['relationship_type'] == t and ((r['person_a_id'], r['person_b_id']) == (x.a, x.b) or (t == 'spouse-of' and (r['person_b_id'], r['person_a_id']) == (x.a, x.b)))), None)
         if t != 'spouse-of' and not x.zdohad:
             in_ = [r for r in Z.r if r is not nyni and r['relationship_type'] == t and r['person_b_id'] == x.b and r['status'] not in ('contradicted', 'hypothesis', 'unresolved')]
-            if in_: stop(f'у {x.b} уже є {ZVU[x.khto]}: {in_[0]["person_a_id"]}. Спершу з\'ясуйте, хто з двох; нового можна додати як --zdohad')
+            if in_: stop(f'у {x.b} уже є {ZVU[x.khto]}: {in_[0]["person_a_id"]}. Спершу з\'ясуйте, хто з двох; нового можна додати як --zdohad. Якщо попередній був помилкою, повторіть його зв\'язок із --zdohad, він зникне з дерева')
+        if t != 'spouse-of':
+            D = {}      # чи не вийде, що людина доводиться предком самій собі
+            for r in Z.r:
+                if r['relationship_type'] in ('father-of', 'mother-of', 'parent-of') and r['status'] != 'contradicted': D.setdefault(r['person_a_id'], set()).add(r['person_b_id'])
+            cherha, bulo = [x.b], set()
+            while cherha:
+                p = cherha.pop()
+                if p in bulo: continue
+                bulo.add(p); cherha += D.get(p, ())
+            if x.a in bulo: stop(f'виходить коло: {x.a} уже записано серед нащадків {x.b}. Перевірте, хто кому тато чи мама, і чи не сплутано тезок')
+            if any(r['person_a_id'] == x.a and r['person_b_id'] == x.b and r['relationship_type'] in ('father-of', 'mother-of') and r['relationship_type'] != t and r['status'] != 'contradicted' for r in Z.r): stop(f'{x.a} уже записано другим із батьків для {x.b}')
+        bulo_st = nyni['status'].strip() if nyni else ''
+        if bulo_st == 'contradicted' and not x.chomu: stop('цей зв\'язок позначено спростованим. Поясніть у --chomu, що змінилося')
         us = list(dict.fromkeys((spysok(nyni['supporting_artifact_ids']) if nyni else []) + dk))
         hr = list(dict.fromkeys(A.znaity(a)['independence_group'] for a in us)); dok = {A.znaity(a)['independence_group'] for a in us if A.znaity(a)['directness'] == 'direct'}
         st = 'hypothesis' if x.zdohad else 'unresolved' if x.po_batkovi and not us else 'single-source'
+        # новий доказ не знижує вже підтвердженого; знизити можна лише навмисно, через --zdohad
+        if not x.zdohad and bulo_st in ('corroborated', 'strongly-corroborated'): st = bulo_st
         if x.dva_nezalezhni:
             if len(dok) < 2: stop('для --dva-nezalezhni потрібні два документи різного походження, а не копії одного')
             if not x.chomu: stop('поясніть у --chomu, чому документи незалежні і чому це та сама людина')
-            st = 'corroborated'
-        poi = x.chomu or ('Видно з по батькові' if x.po_batkovi else 'Названо в документі' if dok else 'Збіг, ще не доведено' if x.zdohad else 'Зі слів родини')
+            if st != 'strongly-corroborated': st = 'corroborated'
+        # старе пояснення лишається, доки новий документ сам не назве батьків: ще одна розповідь не робить зв'язок доведеним
+        novi_dok = [a for a in dk if A.znaity(a)['directness'] == 'direct' and a not in spysok(nyni['supporting_artifact_ids'] if nyni else '')]
+        stare = nyni['rationale'].strip() if nyni and bulo_st not in ('hypothesis', 'unresolved', 'contradicted') else ''
+        poi = x.chomu or ('Збіг, ще не доведено' if x.zdohad else '') or (stare if stare and (not novi_dok or NAZVANO.search(stare)) else '') or ('Видно з по батькові' if x.po_batkovi else 'Названо в документі' if dok else 'Зі слів родини')
         d = dict(person_a_id=x.a, relationship_type=t, person_b_id=x.b, supporting_artifact_ids=';'.join(us), independence_groups=';'.join(hr), status=st, confidence='low' if st in ('hypothesis', 'unresolved') else 'high' if len(dok) > 1 else 'moderate', rationale=poi)
         if nyni: nyni.update({**d, 'person_a_id': nyni['person_a_id'], 'person_b_id': nyni['person_b_id']}); i = nyni['relationship_id']
         else: i = Z.dodaty(**d)
         Z.zapys()
     S = Sprava(x.teka); dz = {'document': 'доведено документом', 'oral': 'зі слів', 'patronymic': 'видно з по батькові', '': 'здогад, на дерево не потрапить'}[S.dokaz(Reiestr(x.teka, 'zviazky').znaity(i))]
     print(f'{i} {S.pidpys(x.a)} · {ZVU[x.khto]} для: {S.pidpys(x.b)}: {dz}')
+    if x.zdohad and bulo_st in DOVEDENO: print('Увага: досі цей зв\'язок вважався підтвердженим, тепер це знову здогад.')
 
 
 def poshuk(x):
@@ -154,9 +183,11 @@ def roky(s): return [int(v) for v in re.findall(r'\b(1[5-9]\d\d|20\d\d)\b', s or
 def stan(x):
     S = Sprava(x.teka); kor = x.korin
     if kor not in S.P: stop(f'людини {kor} немає')
-    lin, cher = [(kor, '')], [(kor, '')]; dov = sliv = 0; kinci, hip = [], []
+    cher = [(kor, '')]; dov = sliv = 0; kinci, hip, bulo = [], [], set()
     while cher:
         p, sh = cher.pop(0); bat = {}
+        if p in bulo: continue      # спільний предок двох гілок рахується раз, а коло в реєстрі не вішає скрипт
+        bulo.add(p)
         for b, (rol, st, dok, why) in S.batky.get(p, {}).items():
             if not dok: hip.append(f'{S.pidpys(b)} → {S.pidpys(p)}'); continue
             z = {'F': 'тато', 'M': 'мама'}.get(rol) or {'M': 'тато', 'F': 'мама'}.get(S.stat(b), '?'); bat[z] = b
@@ -170,7 +201,7 @@ def stan(x):
         bach.add(p); r = S.P[p]; v = roky(r['birth_estimate']); oby = sum(k[0] == p for k in kinci) == 2
         br = S.brakuie(p)
         print(f'- {S.pidpys(p)} ({sh or "корінь дерева"}): немає {"обох батьків" if oby else "тата" if z == "тато" else "мами"}. ' + ('Можна шукати книгу: ' + r['places'].split(';')[0].strip() + f', {v[0]}.' if not br else 'Спершу з\'ясувати: ' + ', '.join(br) + '.'))
-    uv = list(S.poza)
+    uv = list(S.poza) + [f'Коло: {" → ".join(S.pidpys(p) for p in k)}. Людина не може бути предком самій собі, виправте один із цих зв\'язків' for k in S.kola()]
     for d, b in S.batky.items():
         yd = roky(S.P[d]['birth_estimate'])
         for q, (rol, st, dok, why) in b.items():
@@ -195,7 +226,8 @@ def stan(x):
 
 
 def derevo(x):
-    for k in ([str(VIIALO / 'zi_spravy.py'), x.teka, '--korin', x.korin] + (['--nazva', x.nazva] if x.nazva else []), [str(VIIALO / 'viialo.py'), str(Path(x.teka) / 'derevo.json')] + ([] if x.bez_png else ['--png'])):
+    bz = ['--bez-zhyvykh'] if x.bez_zhyvykh else []
+    for k in ([str(VIIALO / 'zi_spravy.py'), x.teka, '--korin', x.korin] + (['--nazva', x.nazva] if x.nazva else []) + bz, [str(VIIALO / 'viialo.py'), str(Path(x.teka) / ('derevo-bez-zhyvykh.json' if bz else 'derevo.json'))] + ([] if x.bez_png else ['--png'])):
         r = subprocess.run([sys.executable] + k)
         if r.returncode: sys.exit(r.returncode)
 
@@ -227,8 +259,9 @@ if __name__ == '__main__':
     p = K('poshuk', 'записати, де шукали'); p.add_argument('--de', required=True); p.add_argument('--shcho', required=True); p.add_argument('--rezultat', choices=REZ, required=True)
     for o in ('storinky', 'zapyt', 'pro', 'dokaz', 'chomu', 'dali'): p.add_argument('--' + o)
     p = K('stan', 'що доведено, де обривається, що не сходиться'); p.add_argument('--korin', default='P-0001')
-    p = K('derevo', 'намалювати віяло з реєстрів'); p.add_argument('--korin', default='P-0001'); p.add_argument('--nazva'); p.add_argument('--bez-png', action='store_true')
+    p = K('derevo', 'намалювати віяло з реєстрів'); p.add_argument('--korin', default='P-0001'); p.add_argument('--nazva'); p.add_argument('--bez-png', action='store_true'); p.add_argument('--bez-zhyvykh', action='store_true', help='для чужих очей: сховати живих')
     p = K('zhyve', 'відкрити живе дерево або зробити з нього один файл'); p.add_argument('--korin', default='P-0001'); p.add_argument('--nazva'); p.add_argument('--fail', help='замість вікна записати файл для телефона'); p.add_argument('--bez-zhyvykh', action='store_true'); p.add_argument('--bez-vikna', action='store_true')
     x = a.parse_args(); x.teka = str(Path(x.teka).expanduser())
+    if getattr(x, 'korin', None): x.korin = nomer(x.korin)
     try: globals()[x.d](x)
     except (SourceError, OSError) as e: stop(str(e))

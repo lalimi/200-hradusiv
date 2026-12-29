@@ -87,7 +87,10 @@ def make_strip(path: Path, box, half: str, rotate: int, width: int, contrast: fl
     from PIL import Image, ImageEnhance, ImageOps
 
     with Image.open(path) as source:
-        image = ImageOps.exif_transpose(source).convert("L")
+        image = ImageOps.exif_transpose(source)
+        if image.mode.startswith("I"):  # 16-bit scans: "L" would clip them to white
+            image = image.convert("I").point(lambda value: value / 256)
+        image = image.convert("L")
     w, h = image.size
     if half == "right" or (half == "auto" and w > h):
         image = image.crop((w // 2, 0, w, h))

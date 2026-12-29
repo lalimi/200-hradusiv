@@ -93,8 +93,8 @@ def atomic_bytes(path, content, *, dir_fd=None, resolve_path=True):
 
 def is_link_stat(info):
     """Include Windows junctions/reparse points, not only POSIX symbolic links."""
-    attributes = getattr(info, "st_file_attributes", 0)
-    return stat.S_ISLNK(info.st_mode) or bool(attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    # OneDrive marks ordinary synced files as reparse points too; only links and junctions count.
+    return stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0) in (0xA0000003, 0xA000000C)
 
 
 def bounded_file_bytes(path, max_bytes, *, dir_fd=None, label="file", prefix_only=False):
@@ -229,7 +229,7 @@ def outside_skill(path):
     path = Path(path).expanduser().resolve()
     root = Path(__file__).resolve().parent.parent
     if path == root or root in path.parents:
-        raise SourceError("Храните результаты исследования вне папки навыка.")
+        raise SourceError("Зберігайте справу поза текою скіла: оновлення плагіна її зітре.")
     return path
 
 
@@ -241,18 +241,35 @@ REGISTER_LOCK = ".register-search.lock"
 
 def register_lock(case):
     """Exclusive lock for writing any register of a case."""
-    return state_lock(Path(case) / REGISTER_LOCK)
+    if not Path(case).is_dir():
+        raise SourceError(f"Немає теки справи: {case}")
+    # Register writes take well under a second, so an old lock is left over from a killed process.
+    return state_lock(Path(case) / REGISTER_LOCK, wait=20, stale=300)
 
 
 @contextmanager
-def state_lock(path):
-    """Exclude concurrent writers. Stale locks need an explicit local check."""
+def state_lock(path, wait=0, stale=None):
+    """Exclude concurrent writers: wait for them, and drop a lock older than `stale` seconds."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError as exc:
-        raise SourceError(f"Состояние занято: {path}. Проверьте процесс перед удалением lock-файла.") from exc
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            break
+        except (FileExistsError, PermissionError) as exc:  # Windows: a lock being deleted denies access
+            if isinstance(exc, PermissionError) and not path.exists() and time.monotonic() >= deadline:
+                raise
+            try:
+                if stale and time.time() - path.stat().st_mtime > stale:
+                    path.unlink()
+                    continue
+            except OSError:
+                pass
+            if time.monotonic() >= deadline:
+                raise SourceError(f"Зараз сюди пише інша дія: {path}. Повторіть за хвилину; якщо не допоможе, "
+                                  "переконайтеся, що нічого не працює, і видаліть цей файл.") from exc
+            time.sleep(0.05)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(str(os.getpid()))
@@ -370,22 +387,24 @@ class SourceClient:
 def read_register(path, id_field):
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or is_link_stat(info):
-        raise SourceError(f"Реестр {path.name} должен быть обычным файлом в папке дела.")
+        raise SourceError(f"Реєстр {path.name} має бути звичайним файлом у теці справи.")
     try:
         with path.open(encoding="utf-8-sig", newline="") as handle:
             reader = csv.DictReader(handle, strict=True)
             fields = reader.fieldnames
             if (not fields or id_field not in fields or len(set(fields)) != len(fields)
                     or any(not field or "\0" in field for field in fields)):
-                raise SourceError(f"Некорректный реестр {path.name}.")
-            rows = list(reader)
+                raise SourceError(f"У реєстрі {path.name} бракує заголовка або стовпця з номерами.")
+            # Excel leaves rows of bare commas; they hold nothing and must not block the case.
+            rows = [row for row in reader if None in row or any(row.values())]
     except csv.Error as exc:
-        raise SourceError(f"Повреждена строка CSV: {path.name}.") from exc
+        raise SourceError(f"У {path.name} зіпсовано рядок: зайва кома, лапки або обірваний запис.") from exc
     if any(None in row or any(value is None or "\0" in value for value in row.values()) for row in rows):
-        raise SourceError(f"Повреждена строка CSV: {path.name}.")
+        raise SourceError(f"У {path.name} зіпсовано рядок: зайва кома, лапки або обірваний запис.")
     ids = [row[id_field] for row in rows]
     if any(not value for value in ids) or len(set(ids)) != len(ids):
-        raise SourceError(f"Пустые или повторные ID в {path.name}.")
+        bad = ", ".join(sorted({value or "порожній" for value in ids if not value or ids.count(value) > 1})[:5])
+        raise SourceError(f"У {path.name} порожній або повторений номер: {bad}.")
     return fields, rows
 
 

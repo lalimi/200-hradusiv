@@ -40,6 +40,7 @@ if __name__ == '__main__':
     a.add_argument('prizvyshche'); a.add_argument('imia', nargs='?', default=''); a.add_argument('po_batkovi', nargs='?', default='')
     a.add_argument('--rosiiskoiu', help='готове російське написання «Прізвище Ім\'я По-батькові», якщо підказка скрипта хибна')
     x = a.parse_args()
+    for k in ('prizvyshche', 'imia', 'po_batkovi'): setattr(x, k, re.sub("[ʼ`‘´]", "'", getattr(x, k)))
     if x.rosiiskoiu:
         c = (x.rosiiskoiu.split() + ['', ''])[:3]
     else:
